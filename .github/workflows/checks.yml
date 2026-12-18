@@ -1,0 +1,32 @@
+name: Editor checks
+
+on:
+  workflow_call:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - 'CaptureIt/**'
+      - 'CaptureIt.Cross/**'
+      - 'Shared/**'
+      - 'tests/**'
+      - '.github/workflows/checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  editors:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Check Windows editor and history
+        run: dotnet run --project tests/CaptureIt.Checks -c Release
+
+      - name: Check Avalonia editor and native tool arguments
+        run: dotnet run --project tests/CaptureIt.Cross.Checks -c Release

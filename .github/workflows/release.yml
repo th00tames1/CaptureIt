@@ -8,6 +8,11 @@ permissions:
   contents: write
 
 jobs:
+  check:
+    uses: ./.github/workflows/checks.yml
+    permissions:
+      contents: read
+
   # ── Windows: WPF 풀 에디션 → 설치 프로그램 + 포터블 zip ──────────────────
   build-windows:
     runs-on: windows-latest
@@ -17,12 +22,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-
-      - name: Check Windows editor and history
-        run: dotnet run --project tests/CaptureIt.Checks -c Release
-
-      - name: Check Avalonia editor and native tool arguments
-        run: dotnet run --project tests/CaptureIt.Cross.Checks -c Release
 
       - name: Publish (self-contained single file)
         run: >
@@ -124,7 +123,7 @@ jobs:
 
   # ── 릴리스 생성 ──────────────────────────────────────────────────────────
   release:
-    needs: [build-windows, build-linux, build-macos]
+    needs: [check, build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

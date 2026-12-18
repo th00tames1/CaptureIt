@@ -148,13 +148,20 @@ internal sealed class Checks : Application
         await Until(() => HistoryService.Pinned == a);
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         Check(Grid.GetRow(editor.OptionsBar) == 1, "toolbar wraps in a narrow editor");
-        editor.Width = 1650;
+        // A hosted desktop can cap native windows at its display width. Size the actual
+        // toolbar independently and assert its layout, without assuming fixed font metrics.
+        editor.Toolbar.Width = 1900;
         editor.ToolText.IsChecked = true;
+        editor.UpdateLayout();
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-        Check(Grid.GetRow(editor.OptionsBar) == 0 && editor.SaveStrip.ActualWidth > 200,
+        Console.WriteLine($"Toolbar {editor.Toolbar.ActualWidth}, drawing {editor.ToolStrip.ActualWidth}, " +
+            $"options {editor.OptionStrip.ActualWidth}, save {editor.SaveStrip.ActualWidth}, row {Grid.GetRow(editor.OptionsBar)}");
+        Check(Grid.GetRow(editor.OptionsBar) == 0 && editor.TextGroup.IsVisible && editor.BtnSave.IsVisible &&
+            editor.OptionStrip.ActualWidth + editor.SaveStrip.ActualWidth <= editor.OptionsBar.ActualWidth,
             "wide toolbar shows font and save controls together");
         editor.ToolSelect.IsChecked = true;
-        editor.Width = 970;
+        editor.Toolbar.ClearValue(FrameworkElement.WidthProperty);
+        editor.UpdateLayout();
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         editor.HistoryList.SelectedItem = b;
         editor.HistoryList.SelectedItem = a;
