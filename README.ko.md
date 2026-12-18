@@ -14,9 +14,9 @@ Made by **Heechan Jeong** · MIT License
 
 | OS | 파일 | 설치 방법 |
 |---|---|---|
-| **Windows 10/11** | [`CaptureIt-Setup-2.1.13-win-x64.exe`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-Setup-2.1.13-win-x64.exe) | 설치 관리자를 실행합니다. 관리자 권한이 필요하지 않습니다. |
-| Windows (무설치) | [`CaptureIt-Portable-2.1.13-win-x64.zip`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-Portable-2.1.13-win-x64.zip) | 압축 풀고 exe 실행 |
-| **Linux x64** | [`CaptureIt-2.1.13-linux-x64.tar.gz`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-2.1.13-linux-x64.tar.gz) | 압축 해제 후 `./install.sh` |
+| **Windows 10/11** | [`CaptureIt-Setup-2.2.2-win-x64.exe`](https://github.com/th00tames1/CaptureIt/releases/download/v2.2.2/CaptureIt-Setup-2.2.2-win-x64.exe) | 설치 관리자를 실행합니다. 관리자 권한이 필요하지 않습니다. |
+| Windows (무설치) | [`CaptureIt-Portable-2.2.2-win-x64.zip`](https://github.com/th00tames1/CaptureIt/releases/download/v2.2.2/CaptureIt-Portable-2.2.2-win-x64.zip) | 압축 풀고 exe 실행 |
+| **Linux x64** | [`CaptureIt-2.2.2-linux-x64.tar.gz`](https://github.com/th00tames1/CaptureIt/releases/download/v2.2.2/CaptureIt-2.2.2-linux-x64.tar.gz) | 압축 해제 후 `./install.sh` |
 
 > **Windows SmartScreen**: CaptureIt은 유료 코드 서명 인증서가 없는 신생 오픈소스 앱이라
 > 처음 실행할 때 *"Windows에서 PC를 보호했습니다"* 경고가 뜰 수 있습니다.
