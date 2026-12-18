@@ -83,47 +83,9 @@ jobs:
           name: linux
           path: CaptureIt-*-linux-x64.tar.gz
 
-  # ── macOS: 크로스 에디션 .app 번들 (Intel + Apple Silicon) ───────────────
-  build-macos:
-    runs-on: macos-latest
-    strategy:
-      matrix:
-        include:
-          - rid: osx-x64
-            suffix: intel
-          - rid: osx-arm64
-            suffix: apple-silicon
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-
-      - name: Publish
-        run: >
-          dotnet publish CaptureIt.Cross/CaptureIt.Cross.csproj -c Release -r ${{ matrix.rid }}
-          --self-contained true -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true -o publish/mac
-
-      - name: Make .app bundle
-        run: |
-          ver="${GITHUB_REF_NAME#v}"
-          mkdir -p "CaptureIt.app/Contents/MacOS" "CaptureIt.app/Contents/Resources"
-          cp publish/mac/CaptureIt "CaptureIt.app/Contents/MacOS/CaptureIt"
-          chmod +x "CaptureIt.app/Contents/MacOS/CaptureIt"
-          cp packaging/macos/AppIcon.icns "CaptureIt.app/Contents/Resources/AppIcon.icns"
-          sed "s/APP_VERSION/$ver/g" packaging/macos/Info.plist > "CaptureIt.app/Contents/Info.plist"
-          ditto -c -k --keepParent CaptureIt.app "CaptureIt-$ver-macos-${{ matrix.suffix }}.zip"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-${{ matrix.suffix }}
-          path: CaptureIt-*-macos-${{ matrix.suffix }}.zip
-
   # ── 릴리스 생성 ──────────────────────────────────────────────────────────
   release:
-    needs: [check, build-windows, build-linux, build-macos]
+    needs: [check, build-windows, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -152,8 +114,7 @@ jobs:
             CaptureIt-Setup-*-win-x64.exe
             CaptureIt-Portable-*-win-x64.zip
             CaptureIt-*-linux-x64.tar.gz
-            CaptureIt-*-macos-intel.zip
-            CaptureIt-*-macos-apple-silicon.zip
+          fail_on_unmatched_files: true
           generate_release_notes: true
           body: |
             ${{ steps.ver.outputs.notes }}
@@ -165,10 +126,7 @@ jobs:
             | **Windows 10/11** | `CaptureIt-Setup-${{ steps.ver.outputs.v }}-win-x64.exe` | Installer, recommended · 설치 프로그램 (권장) |
             | Windows 10/11 | `CaptureIt-Portable-${{ steps.ver.outputs.v }}-win-x64.zip` | Portable, no install · 무설치 포터블 |
             | **Linux x64** | `CaptureIt-${{ steps.ver.outputs.v }}-linux-x64.tar.gz` | Extract, then run `./install.sh` (cross-platform edition) |
-            | **macOS (Apple Silicon)** | `CaptureIt-${{ steps.ver.outputs.v }}-macos-apple-silicon.zip` | Unzip → right-click → Open (cross-platform edition) |
-            | macOS (Intel) | `CaptureIt-${{ steps.ver.outputs.v }}-macos-intel.zip` | Unzip → right-click → Open (cross-platform edition) |
 
-            **macOS**: unsigned app — first launch requires **right-click → Open**, and grant *Screen Recording* permission when prompted.
             **Linux**: needs one of `gnome-screenshot` / `spectacle` / `grim`+`slurp` / `scrot` / ImageMagick; clipboard needs `wl-clipboard` or `xclip`.
 
   # ── README 다운로드 표의 버전·링크를 새 릴리스로 갱신 ────────────────────
@@ -187,8 +145,6 @@ jobs:
             -e "s/CaptureIt-Setup-[0-9.]+-win-x64\.exe/CaptureIt-Setup-$ver-win-x64.exe/g" \
             -e "s/CaptureIt-Portable-[0-9.]+-win-x64\.zip/CaptureIt-Portable-$ver-win-x64.zip/g" \
             -e "s/CaptureIt-[0-9.]+-linux-x64\.tar\.gz/CaptureIt-$ver-linux-x64.tar.gz/g" \
-            -e "s/CaptureIt-[0-9.]+-macos-apple-silicon\.zip/CaptureIt-$ver-macos-apple-silicon.zip/g" \
-            -e "s/CaptureIt-[0-9.]+-macos-intel\.zip/CaptureIt-$ver-macos-intel.zip/g" \
             -e "s|releases/download/v[0-9.]+/|releases/download/v$ver/|g" \
             README.md README.ko.md
           if git diff --quiet; then

@@ -2,8 +2,7 @@
 
 [한국어](README.ko.md)
 
-A screen capture and annotation tool for Windows (WPF), with a cross-platform
-edition for Linux and macOS (Avalonia).
+Capture and annotate screenshots on Windows (WPF) and Linux (Avalonia).
 Made by **Heechan Jeong** · MIT License
 
 ![Windows editor](docs/screenshot-editor.png)
@@ -17,8 +16,6 @@ Made by **Heechan Jeong** · MIT License
 | **Windows 10/11** | [`CaptureIt-Setup-2.1.13-win-x64.exe`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-Setup-2.1.13-win-x64.exe) | Run the installer. No administrator rights required. |
 | Windows (portable) | [`CaptureIt-Portable-2.1.13-win-x64.zip`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-Portable-2.1.13-win-x64.zip) | Unzip and run the exe |
 | **Linux x64** | [`CaptureIt-2.1.13-linux-x64.tar.gz`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-2.1.13-linux-x64.tar.gz) | Extract, then `./install.sh` |
-| **macOS (Apple Silicon)** | [`CaptureIt-2.1.13-macos-apple-silicon.zip`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-2.1.13-macos-apple-silicon.zip) | Unzip → **right-click → Open** |
-| macOS (Intel) | [`CaptureIt-2.1.13-macos-intel.zip`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-2.1.13-macos-intel.zip) | Unzip → **right-click → Open** |
 
 > **Windows SmartScreen**: because CaptureIt is a new open-source app without a paid
 > code-signing certificate, Windows may show *"Windows protected your PC"* on first run.
@@ -27,8 +24,6 @@ Made by **Heechan Jeong** · MIT License
 > [build workflow](.github/workflows/release.yml) yourself. The warning disappears
 > automatically as the download count builds reputation with Microsoft.
 >
-> **macOS**: the app is unsigned, so the first launch must be right-click → Open.
-> Grant *Screen Recording* permission when prompted.
 > **Linux**: needs one of `gnome-screenshot` / `spectacle` / `grim`+`slurp` / `scrot` /
 > ImageMagick (most distros ship one by default). Clipboard needs `wl-clipboard` (Wayland) or `xclip` (X11).
 
@@ -45,7 +40,7 @@ Made by **Heechan Jeong** · MIT License
 | Window | Hover highlights a window; one click captures it | `Ctrl+Shift+W` |
 | Full screen | Every monitor at once; with multiple monitors, pick a specific screen or all | `Ctrl+Shift+F` |
 | Scrolling | Click a window; it auto-scrolls to the bottom and stitches one long image | `Ctrl+Shift+S` |
-| Fixed size | A pinned frame with round corner grips: drag the corners/edges diagonally or type an exact W×H, then Enter / double-click | `Ctrl+Shift+D` |
+| Fixed size | Drag the frame or type the width and height in pixels. Press Enter to apply a size, then click Capture. The grips stay outside the image. | `Ctrl+Shift+D` |
 | Repeat last region | Instantly re-captures the previous region | `Ctrl+Shift+R` |
 | Delayed | Pick the area first, then a 3/5/10 s countdown captures the live screen (great for open menus) | (in-app) |
 | **Print Screen** | The `PrtSc` key starts a region capture. Off by default; enable it in Settings → Hotkeys | `PrtSc` |
@@ -91,17 +86,15 @@ Made by **Heechan Jeong** · MIT License
 - **Main window** button (and `Ctrl+M`) in the editor brings the capture toolbar back whenever you lose it
 - In-app updates: checks GitHub for new releases and installs them in one click (Settings → Updates, or the pop-up when a new version ships)
 
-## Cross-platform edition (Linux · macOS)
+## Linux edition
 
 ![Cross-platform edition](docs/screenshot-cross.png)
 
-A lean Avalonia edition. Screen grabbing is delegated to the OS-native screenshot
-tool (`screencapture` on macOS, `gnome-screenshot`/`grim` and similar on Linux), so the OS
-handles Wayland, multi-monitor and permissions best.
+The Linux edition uses Avalonia and native screenshot tools such as `gnome-screenshot` and `grim`.
 
 | Feature | Support |
 |---|---|
-| Region / full-screen capture | ✅ (native OS region UI on macOS/Linux) |
+| Region / full-screen capture | ✅ (native region selection) |
 | Annotations: pen, box, arrow | ✅ |
 | Crop · undo and redo annotations | ✅ |
 | Capture history (100 items) | ✅ |
@@ -115,7 +108,7 @@ handles Wayland, multi-monitor and permissions best.
 # Windows full edition (Windows only)
 dotnet run --project CaptureIt
 
-# Cross-platform edition (anywhere)
+# Linux edition (Avalonia)
 dotnet run --project CaptureIt.Cross
 ```
 
@@ -134,7 +127,7 @@ Release binaries are produced automatically by
 - Windows: the app is per-monitor DPI aware (v2); mixed-DPI multi-monitor setups are supported. If you spot a coordinate offset on an unusual arrangement, please report it.
 - Scrolling capture stops at 220 frames, 60,000 rows or 512 MiB of pixel rows, whichever comes first. A notification warns you if the image may be incomplete.
 - Scrolling capture drives the window's own scrollbar, so pages that hijack the wheel (some slideshows/maps) may not stitch cleanly.
-- The macOS/Linux edition is built in CI; day-to-day testing happens on Windows. Please [report issues](https://github.com/th00tames1/CaptureIt/issues).
+- The Linux edition is built in CI; day-to-day testing happens on Windows. Please [report issues](https://github.com/th00tames1/CaptureIt/issues).
 
 ## License
 

@@ -35,6 +35,7 @@ internal sealed class Checks : Application
             App.Settings.AlwaysCopyToClipboard = false;
             Loc.Apply("en");
             await CheckStorage(root);
+            CheckFixedFrame();
             await CheckEditor(e.Args.FirstOrDefault());
             Console.WriteLine("All checks passed.");
             Shutdown(0);
@@ -132,6 +133,43 @@ internal sealed class Checks : Application
         HistoryService.Load();
         Check(HistoryService.Items.Single().Width == 6, "index round trip");
         HistoryService.Clear();
+    }
+
+    // Render just the viewfinder, never the user's screen. Every captured pixel must be
+    // transparent in the overlay, even beside a grip or the almost-invisible resize strips.
+    private static void CheckFixedFrame()
+    {
+        var main = new MainWindow();
+        foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75, 2.0 })
+        {
+            var window = new ViewfinderWindow(main);
+            var root = (Grid)window.Content;
+            window.Content = null;
+            root.UseLayoutRounding = true;
+            VisualTreeHelper.SetRootDpi(root, new DpiScale(scale, scale));
+            var size = new Size(641, 403);
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
+            size = window.SizeForCapture(801, 463, scale);
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
+            var area = window.InnerArea;
+            var offset = area.TranslatePoint(new Point(), root);
+            int x = (int)Math.Round(offset.X * scale), y = (int)Math.Round(offset.Y * scale);
+            int w = (int)Math.Round(area.ActualWidth * scale), h = (int)Math.Round(area.ActualHeight * scale);
+            var overlay = new RenderTargetBitmap((int)Math.Ceiling(size.Width * scale),
+                (int)Math.Ceiling(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            overlay.Render(root);
+            var pixels = new byte[w * h * 4];
+            overlay.CopyPixels(new Int32Rect(x, y, w, h), pixels, w * 4, 0);
+            var count = pixels.Where((value, i) => i % 4 == 3 && value != 0).Count();
+            var outline = new byte[4];
+            overlay.CopyPixels(new Int32Rect(x - 2, y + h / 2, 1, 1), outline, 4, 0);
+            Check(w == 801 && h == 463 && count == 0 && outline[3] == 255,
+                $"fixed-size overlay at {scale:P0} has {count} nontransparent pixels inside {w}x{h}");
+        }
     }
 
     private static async Task CheckEditor(string? preview)

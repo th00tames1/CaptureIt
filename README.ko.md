@@ -3,7 +3,7 @@
 [English](README.md)
 
 화면 캡처와 주석 작성을 위한 데스크톱 도구입니다.
-Windows 정식 에디션(.NET 8 + WPF)과 Linux/macOS 크로스 플랫폼 에디션(Avalonia)을 제공합니다.
+Windows(.NET 8 + WPF)와 Linux(Avalonia)에서 사용할 수 있습니다.
 Made by **Heechan Jeong** · MIT License
 
 ![Windows editor](docs/screenshot-editor.png)
@@ -17,8 +17,6 @@ Made by **Heechan Jeong** · MIT License
 | **Windows 10/11** | [`CaptureIt-Setup-2.1.13-win-x64.exe`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-Setup-2.1.13-win-x64.exe) | 설치 관리자를 실행합니다. 관리자 권한이 필요하지 않습니다. |
 | Windows (무설치) | [`CaptureIt-Portable-2.1.13-win-x64.zip`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-Portable-2.1.13-win-x64.zip) | 압축 풀고 exe 실행 |
 | **Linux x64** | [`CaptureIt-2.1.13-linux-x64.tar.gz`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-2.1.13-linux-x64.tar.gz) | 압축 해제 후 `./install.sh` |
-| **macOS (Apple Silicon)** | [`CaptureIt-2.1.13-macos-apple-silicon.zip`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-2.1.13-macos-apple-silicon.zip) | 압축 해제 → **우클릭 → 열기** |
-| macOS (Intel) | [`CaptureIt-2.1.13-macos-intel.zip`](https://github.com/th00tames1/CaptureIt/releases/download/v2.1.13/CaptureIt-2.1.13-macos-intel.zip) | 압축 해제 → **우클릭 → 열기** |
 
 > **Windows SmartScreen**: CaptureIt은 유료 코드 서명 인증서가 없는 신생 오픈소스 앱이라
 > 처음 실행할 때 *"Windows에서 PC를 보호했습니다"* 경고가 뜰 수 있습니다.
@@ -26,7 +24,6 @@ Made by **Heechan Jeong** · MIT License
 > GitHub Actions가 자동 빌드하므로 [빌드 과정](.github/workflows/release.yml)을 직접 검증할 수 있고,
 > 다운로드가 쌓이면 Microsoft 평판이 올라가 경고는 자연히 사라집니다.
 >
-> **macOS**: 서명되지 않은 앱이라 첫 실행은 우클릭 → 열기로 해야 하며, 화면 기록 권한을 허용해야 합니다.
 > **Linux**: `gnome-screenshot` / `spectacle` / `grim`+`slurp` / `scrot` / ImageMagick 중 하나가 필요합니다
 > (대부분의 배포판에 기본 포함). 클립보드 복사는 `wl-clipboard`(Wayland) 또는 `xclip`(X11).
 
@@ -43,7 +40,7 @@ Made by **Heechan Jeong** · MIT License
 | 창 캡처 | 마우스를 올린 창이 강조되고, 클릭 한 번으로 캡처 | `Ctrl+Shift+W` |
 | 전체 캡처 | 모든 모니터를 한 번에. 모니터가 여러 대면 1번/2번/전체 중 선택 | `Ctrl+Shift+F` |
 | 스크롤 캡처 | 창을 클릭하면 자동으로 끝까지 스크롤하며 한 장으로 이어붙임 | `Ctrl+Shift+S` |
-| 고정 크기 | 화면에 고정된 틀. 원형 꼭지점 핸들로 대각선 조절하거나 숫자 입력 후 Enter/더블클릭 | `Ctrl+Shift+D` |
+| 고정 크기 | 틀의 모서리를 드래그하거나 가로·세로 픽셀 수를 입력하고 Enter로 적용한 뒤 캡처를 누릅니다. 조절점은 캡처 영역 밖에 있습니다. | `Ctrl+Shift+D` |
 | 같은 영역 다시 캡처 | 직전 영역을 오버레이 없이 즉시 재캡처 | `Ctrl+Shift+R` |
 | 지연 캡처 | 영역을 먼저 지정한 뒤 3초/5초/10초 카운트다운, 그 순간의 실제 화면 캡처 (열린 메뉴 캡처에 유용) | (앱 내부) |
 | **Print Screen** | `PrtSc` 키로 영역 캡처를 시작합니다. 기본 해제, 설정 → 단축키에서 켜기 | `PrtSc` |
@@ -88,17 +85,15 @@ Made by **Heechan Jeong** · MIT License
 - 편집기의 **메인 창** 버튼(`Ctrl+M`)으로 캡처 툴바를 언제든 다시 불러오기
 - 인앱 업데이트: 새 버전이 나오면 팝업으로 알리고 한 번의 클릭으로 설치 (설정 → 업데이트에서 언제든 확인)
 
-## 크로스 플랫폼 에디션 (Linux · macOS)
+## Linux 에디션
 
 ![Cross-platform edition](docs/screenshot-cross.png)
 
-Avalonia 기반의 경량 에디션입니다. 캡처는 각 OS의 네이티브 스크린샷 도구
-(macOS `screencapture`, Linux `gnome-screenshot`/`grim` 등)에 위임합니다.
-Wayland, 멀티 모니터, 권한 처리를 OS가 가장 정확하게 다루기 때문입니다.
+Linux 에디션은 Avalonia 기반으로, `gnome-screenshot`이나 `grim` 같은 시스템 도구로 화면을 캡처합니다.
 
 | 기능 | 지원 |
 |---|---|
-| 영역/전체 캡처 | ✅ (macOS·Linux는 OS 네이티브 영역 선택 UI) |
+| 영역/전체 캡처 | ✅ (시스템 영역 선택 창 사용) |
 | 주석: 펜·사각형·화살표 | ✅ |
 | 자르기 · 주석 실행 취소 및 다시 실행 | ✅ |
 | 캡처 목록 (100장) | ✅ |
@@ -112,7 +107,7 @@ Wayland, 멀티 모니터, 권한 처리를 OS가 가장 정확하게 다루기 
 # Windows 풀 에디션 (Windows에서만)
 dotnet run --project CaptureIt
 
-# 크로스 플랫폼 에디션 (어디서나)
+# Linux 에디션 (Avalonia)
 dotnet run --project CaptureIt.Cross
 ```
 
@@ -130,7 +125,7 @@ dotnet run --project tests/CaptureIt.Cross.Checks -c Release
 - Windows: 모니터별 배율(DPI)이 달라도 동작합니다 (Per-Monitor V2). 특수한 배치에서 좌표가 어긋나면 이슈로 알려주세요.
 - 스크롤 캡처는 최대 220프레임, 세로 60,000픽셀, 픽셀 데이터 512MiB 중 하나에 도달하면 멈춥니다. 페이지 끝까지 담기지 않았을 가능성이 있으면 알려줍니다.
 - 스크롤 캡처는 창의 스크롤바를 움직이는 방식이라, 휠을 자체 처리하는 페이지(일부 슬라이드·지도)는 깔끔하게 이어붙지 않을 수 있습니다.
-- macOS/Linux 에디션은 CI에서 빌드되지만 상시 테스트 환경은 Windows입니다. 문제가 있으면 [이슈](https://github.com/th00tames1/CaptureIt/issues)로 알려주세요.
+- Linux 에디션은 CI에서 빌드되지만 상시 테스트 환경은 Windows입니다. 문제가 있으면 [이슈](https://github.com/th00tames1/CaptureIt/issues)로 알려주세요.
 
 ## 라이선스
 

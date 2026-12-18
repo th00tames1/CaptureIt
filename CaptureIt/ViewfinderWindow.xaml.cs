@@ -29,7 +29,7 @@ public partial class ViewfinderWindow : Window
         };
         // Per-Monitor V2: 배율이 다른 모니터로 옮기면 창 배율이 바뀐다 — 픽셀 표시를 갱신
         DpiChanged += (_, e) => { _scale = e.NewDpi.DpiScaleX; SyncBoxes(); };
-        // 크기 복원은 첫 레이아웃 이후에: 칩 높이(FrameMarginY)가 그때야 실측된다.
+        // 크기 복원은 첫 레이아웃 이후에: 칩 높이가 그때야 실측된다.
         // SourceInitialized 시점엔 ActualHeight=0이라 세션마다 안쪽 영역이 줄어드는 버그가 있었다.
         Loaded += (_, _) => { RestorePlacement(); SyncBoxes(); Activate(); };
         SizeChanged += (_, _) => SyncBoxes();
@@ -42,14 +42,14 @@ public partial class ViewfinderWindow : Window
     private void RestorePlacement()
     {
         // 저장된 안쪽 크기(물리 px) → 창 크기 (테두리·칩 여백 포함)
-        double innerW = Math.Max(60, S.FixedWidth) / _scale;
-        double innerH = Math.Max(60, S.FixedHeight) / _scale;
-        Width = Math.Max(MinWidth, innerW + FrameMarginX);
-        Height = Math.Max(MinHeight, innerH + FrameMarginY);
+        var size = SizeForCapture(Math.Max(60, S.FixedWidth), Math.Max(60, S.FixedHeight), _scale);
+        Width = Math.Max(MinWidth, size.Width);
+        Height = Math.Max(MinHeight, size.Height);
 
         var work = SystemParameters.WorkArea;
-        Left = S.FixedLeft ?? work.Left + (work.Width - Width) / 2;
-        Top = S.FixedTop ?? work.Top + (work.Height - Height) / 2;
+        // Preserve the same capture origin for positions saved with the old 9-DIP frame.
+        Left = S.FixedLeft - PlacementOffset ?? work.Left + (work.Width - Width) / 2;
+        Top = S.FixedTop - PlacementOffset ?? work.Top + (work.Height - Height) / 2;
         WindowLayout.ClampToWorkArea(this);
     }
 
@@ -141,14 +141,21 @@ public partial class ViewfinderWindow : Window
             S.FixedWidth = inner.Width;
             S.FixedHeight = inner.Height;
         }
-        S.FixedLeft = Left;
-        S.FixedTop = Top;
+        S.FixedLeft = Left + PlacementOffset;
+        S.FixedTop = Top + PlacementOffset;
         S.Save();
     }
 
-    /// <summary>프레임 안쪽(실제 캡처 영역) 좌우/상하 여백 (DIU).</summary>
-    private double FrameMarginX => 18;                                   // 9 + 9
-    private double FrameMarginY => 18 + (Chip?.ActualHeight ?? 40) + 6;  // 위 9 + 아래 9 + 칩 + 간격
+    private double PlacementOffset => (Math.Round(InnerArea.Margin.Left * _scale) - Math.Round(9 * _scale)) / _scale;
+
+    internal Size SizeForCapture(int width, int height, double scale)
+    {
+        // Use the laid-out frame, including the control strip. WPF rounds the sum of
+        // margins at fractional DPI, so rounding the two sides separately can lose a pixel.
+        double horizontal = Math.Round((FrameRoot.ActualWidth - InnerArea.ActualWidth) * scale);
+        double vertical = Math.Round((FrameRoot.ActualHeight - InnerArea.ActualHeight) * scale);
+        return new Size((width + horizontal) / scale, (height + vertical) / scale);
+    }
 
     /// <summary>안쪽 영역의 화면 물리 픽셀 사각형.</summary>
     public System.Drawing.Rectangle GetInnerPhysicalRect()
@@ -177,10 +184,13 @@ public partial class ViewfinderWindow : Window
     private void ApplySizeInput()
     {
         var virtualScreen = System.Windows.Forms.SystemInformation.VirtualScreen;
-        if (int.TryParse(WBox.Text.Trim(), out int w))
-            Width = Math.Clamp(w, 40, virtualScreen.Width) / _scale + FrameMarginX;
-        if (int.TryParse(HBox.Text.Trim(), out int h))
-            Height = Math.Clamp(h, 40, virtualScreen.Height) / _scale + FrameMarginY;
+        var inner = GetInnerPhysicalRect();
+        int w = int.TryParse(WBox.Text.Trim(), out int inputW) ? inputW : inner.Width;
+        int h = int.TryParse(HBox.Text.Trim(), out int inputH) ? inputH : inner.Height;
+        var size = SizeForCapture(Math.Clamp(w, 40, virtualScreen.Width),
+            Math.Clamp(h, 40, virtualScreen.Height), _scale);
+        Width = Math.Max(MinWidth, size.Width);
+        Height = Math.Max(MinHeight, size.Height);
         WindowLayout.ClampToWorkArea(this);
     }
 
