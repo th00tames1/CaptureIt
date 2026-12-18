@@ -1,50 +1,30 @@
-using System.Diagnostics;
-
 namespace CaptureIt.Cross;
 
-/// <summary>PNG 파일을 OS 클립보드에 이미지로 올린다 (플랫폼별 도구 위임).</summary>
 public static class ClipboardHelper
 {
     public static async Task<bool> CopyImageAsync(string pngPath)
     {
+        const int timeout = 15_000;
         try
         {
             if (OperatingSystem.IsWindows())
-                return await RunOk("powershell",
-                    $"-NoProfile -Command \"Set-Clipboard -Path '{pngPath}'\"");
+                return await NativeTool.RunAsync("powershell",
+                    ["-NoProfile", "-STA", "-Command", "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; " +
+                     "$ms=New-Object IO.MemoryStream; [Console]::OpenStandardInput().CopyTo($ms); $ms.Position=0; " +
+                     "$img=[System.Drawing.Image]::FromStream($ms); " +
+                     "[System.Windows.Forms.Clipboard]::SetImage($img)"], timeout, pngPath) == 0;
 
             if (OperatingSystem.IsMacOS())
-                return await RunOk("/usr/bin/osascript",
-                    $"-e 'set the clipboard to (read (POSIX file \"{pngPath}\") as «class PNGf»)'");
+                return await NativeTool.RunAsync("/usr/bin/osascript",
+                    ["-e", "on run argv", "-e", "set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)",
+                     "-e", "end run", pngPath], timeout) == 0;
 
-            // Linux: Wayland → X11 순서로 시도
-            if (ExistsOnPath("wl-copy"))
-                return await RunOk("/bin/sh", $"-c 'wl-copy < \"{pngPath}\"'");
-            if (ExistsOnPath("xclip"))
-                return await RunOk("xclip",
-                    $"-selection clipboard -t image/png -i \"{pngPath}\"");
-            return false;
+            if (NativeTool.Exists("wl-copy") &&
+                await NativeTool.RunAsync("wl-copy", ["--type", "image/png"], timeout, pngPath) == 0)
+                return true;
+            return NativeTool.Exists("xclip") &&
+                await NativeTool.RunAsync("xclip", ["-selection", "clipboard", "-t", "image/png", "-i", pngPath], timeout) == 0;
         }
         catch { return false; }
-    }
-
-    private static bool ExistsOnPath(string exe)
-    {
-        var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator);
-        return paths.Any(p => !string.IsNullOrWhiteSpace(p) && File.Exists(Path.Combine(p, exe)));
-    }
-
-    private static async Task<bool> RunOk(string exe, string args)
-    {
-        using var proc = Process.Start(new ProcessStartInfo(exe, args)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        });
-        if (proc == null) return false;
-        using var cts = new CancellationTokenSource(15_000);
-        try { await proc.WaitForExitAsync(cts.Token); }
-        catch (OperationCanceledException) { try { proc.Kill(true); } catch { } return false; }
-        return proc.ExitCode == 0;
     }
 }

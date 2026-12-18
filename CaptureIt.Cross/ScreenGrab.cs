@@ -1,6 +1,4 @@
-﻿using System.Diagnostics;
-
-namespace CaptureIt.Cross;
+﻿namespace CaptureIt.Cross;
 
 /// <summary>
 /// 플랫폼별 화면 캡처. 결과는 PNG 파일 경로 (실패/취소 시 null).
@@ -16,17 +14,18 @@ public static class ScreenGrab
     public static async Task<Result> CaptureAsync(Mode mode)
     {
         var tmp = Path.Combine(Path.GetTempPath(), $"captureit_{Guid.NewGuid():N}.png");
+        Result? result = null;
         try
         {
-            if (OperatingSystem.IsWindows())
-                return CaptureWindows(mode, tmp);
-            if (OperatingSystem.IsMacOS())
-                return await CaptureMacAsync(mode, tmp);
-            return await CaptureLinuxAsync(mode, tmp);
+            if (OperatingSystem.IsWindows()) result = CaptureWindows(mode, tmp);
+            else if (OperatingSystem.IsMacOS()) result = await CaptureMacAsync(mode, tmp);
+            else result = await CaptureLinuxAsync(mode, tmp);
+            return result;
         }
-        catch (Exception ex)
+        catch (Exception ex) { return new Result(null, ex.Message); }
+        finally
         {
-            return new Result(null, ex.Message);
+            if (result?.PngPath == null) try { File.Delete(tmp); } catch { }
         }
     }
 
@@ -51,74 +50,41 @@ public static class ScreenGrab
     private static async Task<Result> CaptureMacAsync(Mode mode, string tmp)
     {
         // -x: 소리 없음, -i: 네이티브 영역 선택 (Esc로 취소하면 파일이 안 생긴다)
-        var args = mode == Mode.Region ? $"-i -x \"{tmp}\"" : $"-x \"{tmp}\"";
-        var code = await RunAsync("/usr/sbin/screencapture", args, 120_000);
-        if (File.Exists(tmp) && new FileInfo(tmp).Length > 0) return new Result(tmp, null);
+        string[] args = mode == Mode.Region ? ["-i", "-x", "-t", "png", tmp] : ["-x", "-t", "png", tmp];
+        var code = await NativeTool.RunAsync("/usr/sbin/screencapture", args);
+        if (code == 0 && File.Exists(tmp) && new FileInfo(tmp).Length > 0) return new Result(tmp, null);
         return new Result(null, code == 0 ? "cancelled" : "screencapture failed");
     }
 
-    // ── Linux: 설치된 도구를 순서대로 시도 ─────────────────────────────────
     private static async Task<Result> CaptureLinuxAsync(Mode mode, string tmp)
     {
-        var candidates = mode == Mode.Region
-            ? new (string exe, string args)[]
-            {
-                ("gnome-screenshot", $"-a -f \"{tmp}\""),
-                ("spectacle", $"-r -b -n -o \"{tmp}\""),
-                ("grim", $"-g \"$(slurp)\" \"{tmp}\""),          // sh 경유 필요
-                ("scrot", $"-s -o \"{tmp}\""),
-                ("import", $"\"{tmp}\""),                          // ImageMagick (클릭-드래그)
-            }
-            : new (string exe, string args)[]
-            {
-                ("gnome-screenshot", $"-f \"{tmp}\""),
-                ("spectacle", $"-f -b -n -o \"{tmp}\""),
-                ("grim", $"\"{tmp}\""),
-                ("scrot", $"-o \"{tmp}\""),
-                ("import", $"-window root \"{tmp}\""),
-            };
-
+        bool region = mode == Mode.Region;
+        (string exe, string[] args)[] candidates =
+        [
+            ("gnome-screenshot", region ? ["-a", "-f", tmp] : ["-f", tmp]),
+            ("spectacle", [region ? "-r" : "-f", "-b", "-n", "-o", tmp]),
+            ("grim", [tmp]),
+            ("scrot", region ? ["-s", "-o", tmp] : ["-o", tmp]),
+            ("import", region ? [tmp] : ["-window", "root", tmp])
+        ];
+        bool found = false;
         foreach (var (exe, args) in candidates)
         {
-            if (!ExistsOnPath(exe)) continue;
-
-            // grim+slurp 조합은 셸 확장이 필요하다
-            if (exe == "grim" && args.Contains("slurp"))
+            if (!NativeTool.Exists(exe)) continue;
+            int code;
+            if (region && exe == "grim")
             {
-                if (!ExistsOnPath("slurp")) continue;
-                await RunAsync("/bin/sh", $"-c 'grim -g \"$(slurp)\" \"{tmp}\"'", 120_000);
+                if (!NativeTool.Exists("slurp")) continue;
+                // Keep the filename out of the shell program. Do not run grim after Esc.
+                code = await NativeTool.RunAsync("/bin/sh",
+                    ["-c", "area=$(slurp) && exec grim -g \"$area\" \"$1\"", "captureit", tmp]);
             }
-            else
-            {
-                await RunAsync(exe, args, 120_000);
-            }
-
-            if (File.Exists(tmp) && new FileInfo(tmp).Length > 0) return new Result(tmp, null);
-            // 파일이 없으면 취소 또는 실패: 취소로 보고 다음 도구는 시도하지 않는다
-            // (도구는 있는데 사용자가 Esc를 눌렀을 가능성이 높다)
-            return new Result(null, "cancelled");
+            else code = await NativeTool.RunAsync(exe, args);
+            found = true;
+            if (code == 0 && File.Exists(tmp) && new FileInfo(tmp).Length > 0) return new Result(tmp, null);
+            if (region) return new Result(null, "cancelled");
+            File.Delete(tmp);
         }
-        return new Result(null, "no-tool");
-    }
-
-    // ── 공통 ───────────────────────────────────────────────────────────────
-    private static bool ExistsOnPath(string exe)
-    {
-        var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator);
-        return paths.Any(p => !string.IsNullOrWhiteSpace(p) && File.Exists(Path.Combine(p, exe)));
-    }
-
-    private static async Task<int> RunAsync(string exe, string args, int timeoutMs)
-    {
-        using var proc = Process.Start(new ProcessStartInfo(exe, args)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        });
-        if (proc == null) return -1;
-        using var cts = new CancellationTokenSource(timeoutMs);
-        try { await proc.WaitForExitAsync(cts.Token); }
-        catch (OperationCanceledException) { try { proc.Kill(true); } catch { } return -1; }
-        return proc.ExitCode;
+        return new Result(null, found ? "capture failed" : "no-tool");
     }
 }

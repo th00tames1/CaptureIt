@@ -1,11 +1,13 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Text.Json;
 using Avalonia.Media.Imaging;
 
 namespace CaptureIt.Cross;
 
-public class HistoryItem
+public class HistoryItem : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string FilePath { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.Now;
@@ -25,14 +27,23 @@ public class HistoryItem
             try
             {
                 using var fs = File.OpenRead(FilePath);
-                _thumb = Bitmap.DecodeToWidth(fs, 208);
+                _thumb = Height > 130 && (long)Height * 208 > (long)Width * 130
+                    ? Bitmap.DecodeToHeight(fs, 130)
+                    : Bitmap.DecodeToWidth(fs, Math.Clamp(Width, 1, 208));
             }
             catch { }
             return _thumb;
         }
     }
 
-    public void InvalidateThumb() => _thumb = null;
+    public void InvalidateThumb()
+    {
+        var old = _thumb;
+        _thumb = null;
+        PropertyChanged?.Invoke(this, new(nameof(Thumb)));
+        PropertyChanged?.Invoke(this, new(nameof(Caption)));
+        old?.Dispose();
+    }
 }
 
 /// <summary>캡처 목록: PNG 파일 + JSON 인덱스 (최대 100개).</summary>
@@ -41,9 +52,7 @@ public static class History
     public const int Limit = 100;
     public static ObservableCollection<HistoryItem> Items { get; } = new();
 
-    public static string Dir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "CaptureItCross", "History");
+    public static string Dir => Path.Combine(Settings.Dir, "History");
     private static string IndexPath => Path.Combine(Dir, "history.json");
 
     public static void Load()
@@ -56,12 +65,8 @@ public static class History
             Items.Clear();
             foreach (var item in list)
             {
-                if (!File.Exists(item.FilePath))
-                {
-                    var relocated = Path.Combine(Dir, Path.GetFileName(item.FilePath));
-                    if (!File.Exists(relocated)) continue;
-                    item.FilePath = relocated;
-                }
+                if (item == null || FileStore.HistoryPath(Dir, item.FilePath) is not { } path) continue;
+                item.FilePath = path;
                 Items.Add(item);
             }
         }
@@ -73,7 +78,7 @@ public static class History
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(IndexPath, JsonSerializer.Serialize(Items.ToList(),
+            FileStore.Replace(IndexPath, stream => JsonSerializer.Serialize(stream, Items,
                 new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { }
@@ -87,7 +92,11 @@ public static class History
             Directory.CreateDirectory(Dir);
             var item = new HistoryItem { Width = width, Height = height };
             item.FilePath = Path.Combine(Dir, $"{item.Id}.png");
-            File.Copy(tmpPng, item.FilePath, overwrite: true);
+            FileStore.Replace(item.FilePath, stream =>
+            {
+                using var file = File.OpenRead(tmpPng);
+                file.CopyTo(stream);
+            });
             try { File.Delete(tmpPng); } catch { }
 
             Items.Insert(0, item);
@@ -104,17 +113,18 @@ public static class History
     }
 
     /// <summary>편집 결과(PNG 바이트)로 항목 이미지를 교체한다.</summary>
-    public static void UpdateImage(HistoryItem item, byte[] png, int width, int height)
+    public static bool UpdateImage(HistoryItem item, byte[] png, int width, int height)
     {
         try
         {
-            File.WriteAllBytes(item.FilePath, png);
+            FileStore.WriteBytes(item.FilePath, png);
             item.Width = width;
             item.Height = height;
             item.InvalidateThumb();
             SaveIndex();
+            return true;
         }
-        catch { }
+        catch { return false; }
     }
 
     public static void Delete(HistoryItem item)

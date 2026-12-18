@@ -11,6 +11,7 @@ public sealed class HotkeyManager : IDisposable
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
+    private const uint MOD_NOREPEAT = 0x4000;
     private const int WM_HOTKEY = 0x0312;
     private const int ProbeId = 0xBFFF;   // 가용성 확인 전용 id (UnregisterAll이 _nextId를 1로 되돌리므로 겹치지 않는다)
     public const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4;
@@ -32,7 +33,7 @@ public sealed class HotkeyManager : IDisposable
     public bool Register(uint modifiers, uint vk, Action action)
     {
         int id = _nextId++;
-        if (!RegisterHotKey(_source.Handle, id, modifiers, vk)) return false;
+        if (!RegisterHotKey(_source.Handle, id, modifiers | MOD_NOREPEAT, vk)) return false;
         _actions[id] = action;
         return true;
     }
@@ -62,7 +63,7 @@ public sealed class HotkeyManager : IDisposable
         _source.Dispatcher.BeginInvoke(new Action(() =>
         {
             _queued.Remove(id);
-            action();
+            if (_actions.TryGetValue(id, out var current) && current == action) action();
         }), DispatcherPriority.Input);
         return IntPtr.Zero;
     }

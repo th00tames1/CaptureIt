@@ -55,9 +55,13 @@ public static class CaptureService
     public static Bitmap CaptureRect(Rectangle rect)
     {
         var bmp = new Bitmap(Math.Max(1, rect.Width), Math.Max(1, rect.Height), PixelFormat.Format32bppArgb);
-        using var g = Graphics.FromImage(bmp);
-        g.CopyFromScreen(rect.X, rect.Y, 0, 0, bmp.Size, CopyPixelOperation.SourceCopy);
-        return bmp;
+        try
+        {
+            using var g = Graphics.FromImage(bmp);
+            g.CopyFromScreen(rect.X, rect.Y, 0, 0, bmp.Size, CopyPixelOperation.SourceCopy);
+            return bmp;
+        }
+        catch { bmp.Dispose(); throw; }
     }
 
     /// <summary>현재 포커스된 창을 캡처한다 (그림자 제외한 실제 프레임).</summary>
@@ -116,93 +120,76 @@ public static class CaptureService
         finally { bmp.UnlockBits(data); }
     }
 
-    public static void SaveToFile(BitmapSource image, string path, int jpgQuality = 90)
+    public static void SaveToFile(BitmapSource image, string path, int jpgQuality = 90) =>
+        FileStore.Replace(path, stream => Encode(image, stream, Path.GetExtension(path), jpgQuality));
+
+    internal static void Encode(BitmapSource image, Stream stream, string extension, int jpgQuality = 90)
     {
-        BitmapEncoder encoder = Path.GetExtension(path).ToLowerInvariant() switch
+        BitmapEncoder encoder = extension.ToLowerInvariant() switch
         {
             ".jpg" or ".jpeg" => new JpegBitmapEncoder { QualityLevel = jpgQuality },
             ".bmp" => new BmpBitmapEncoder(),
             _ => new PngBitmapEncoder()
         };
         encoder.Frames.Add(BitmapFrame.Create(image));
-        using var fs = new FileStream(path, FileMode.Create);
-        encoder.Save(fs);
+        encoder.Save(stream);
     }
 
-    /// <summary>
-    /// 어디에나 붙여넣을 수 있도록 여러 포맷을 함께 올린다:
-    /// DIB(일반 앱) + PNG 스트림(브라우저·채팅 앱) + 파일 드롭(탐색기·메신저 파일 첨부).
-    /// 다른 앱이 클립보드를 잡고 있으면 잠시 기다렸다 재시도한다. 성공 여부를 반환.
-    /// </summary>
-    public static bool CopyToClipboard(BitmapSource image, string? filePath = null)
+    internal static byte[] EncodePng(BitmapSource image)
     {
-        var formats = EncodeClipboardFormats(image);
-        return formats != null && SetClipboardData(formats.Value.png, formats.Value.dib, filePath);
+        using var ms = new MemoryStream();
+        Encode(image, ms, ".png");
+        return ms.ToArray();
     }
 
     /// <summary>큰 이미지(스크롤 캡처 등)도 UI를 멈추지 않도록 인코딩을 백그라운드에서 수행.
     /// 클립보드가 잠겨 있으면 UI를 막지 않는 지연 후 재시도한다.</summary>
-    public static async Task<bool> CopyToClipboardAsync(BitmapSource image, string? filePath = null)
-    {
-        var formats = await Task.Run(() => EncodeClipboardFormats(image));   // image는 Frozen
-        if (formats == null) return false;
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            if (TrySetClipboardOnce(formats.Value.png, formats.Value.dib, filePath)) return true;
-            if (attempt < 2) await Task.Delay(150);
-        }
-        return false;
-    }
-
-    private static (byte[] png, byte[] dib)? EncodeClipboardFormats(BitmapSource image)
+    public static async Task<bool> CopyToClipboardAsync(BitmapSource image, string? filePath = null,
+        byte[]? png = null, Func<bool>? cancelled = null)
     {
         try
         {
-            byte[] png;
-            using (var ms = new MemoryStream())
+            var formats = await Task.Run(() => (png: png ?? EncodePng(image), dib: EncodeDib(image)));
+            for (int attempt = 0; attempt < 3; attempt++)
             {
-                var encoder = new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(image));
-                encoder.Save(ms);
-                png = ms.ToArray();
+                if (cancelled?.Invoke() == true) return false;
+                if (TrySetClipboardOnce(formats.png, formats.dib, filePath)) return true;
+                if (attempt < 2) await Task.Delay(150);
             }
-            return (png, EncodeDib(image));
         }
-        catch (OutOfMemoryException) { return null; }
+        catch (Exception ex) when (ex is OutOfMemoryException or OverflowException or
+            ExternalException or InvalidOperationException or IOException or ArgumentException) { }
+        return false;
     }
 
     /// <summary>CF_DIB (BITMAPINFOHEADER + 하단부터의 BGRA 행) 바이트를 만든다.</summary>
-    private static byte[] EncodeDib(BitmapSource image)
+    internal static byte[] EncodeDib(BitmapSource image)
     {
         var src = image.Format == System.Windows.Media.PixelFormats.Bgra32
             ? image
             : new FormatConvertedBitmap(image, System.Windows.Media.PixelFormats.Bgra32, null, 0);
 
         int w = src.PixelWidth, h = src.PixelHeight, stride = w * 4;
-        var pixels = new byte[stride * h];
-        src.CopyPixels(pixels, stride, 0);
-
-        var dib = new byte[40 + pixels.Length];
+        int length = checked(stride * h);
+        var dib = new byte[checked(40 + length)];
+        src.CopyPixels(dib, stride, 40);
         using (var bw = new BinaryWriter(new MemoryStream(dib)))
         {
             bw.Write(40); bw.Write(w); bw.Write(h);           // biSize, biWidth, biHeight(+ = bottom-up)
             bw.Write((short)1); bw.Write((short)32);          // planes, bpp
-            bw.Write(0); bw.Write(pixels.Length);             // BI_RGB, size
+            bw.Write(0); bw.Write(length);             // BI_RGB, size
             bw.Write(0); bw.Write(0); bw.Write(0); bw.Write(0);
         }
-        for (int y = 0; y < h; y++)
-            Buffer.BlockCopy(pixels, (h - 1 - y) * stride, dib, 40 + y * stride, stride);
-        return dib;
-    }
-
-    private static bool SetClipboardData(byte[] png, byte[] dib, string? filePath)
-    {
-        for (int attempt = 0; attempt < 3; attempt++)
+        // Reverse the rows in place. A second full-size array can cost hundreds of MB.
+        var row = new byte[stride];
+        for (int y = 0; y < h / 2; y++)
         {
-            if (TrySetClipboardOnce(png, dib, filePath)) return true;
-            if (attempt < 2) System.Threading.Thread.Sleep(150);
+            int top = 40 + y * stride, bottom = 40 + (h - 1 - y) * stride;
+            Buffer.BlockCopy(dib, top, row, 0, stride);
+            Buffer.BlockCopy(dib, bottom, dib, top, stride);
+            Buffer.BlockCopy(row, 0, dib, bottom, stride);
         }
-        return false;
+        return dib;
     }
 
     private static bool TrySetClipboardOnce(byte[] png, byte[] dib, string? filePath)

@@ -397,11 +397,21 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    internal bool PrepareExit()
+    {
+        if (_editor == null || _editor.FlattenPendingEdits()) return true;
+        _editor.Show();
+        _editor.Activate();
+        return false;
+    }
+
     private void ExitApp()
     {
         if (_exiting) return;   // 트레이 종료·X 버튼이 겹쳐 들어와도 한 번만
+        if (!PrepareExit()) return;
         _exiting = true;
         _reallyExit = true;
+        _captureGen++;
         try { SavePosition(); } catch { }
         StopHotkeyWatchdog();
         try { _viewfinder?.Close(); } catch { }
@@ -439,6 +449,7 @@ public partial class MainWindow : Window
         else
         {
             ExitApp();
+            if (!_reallyExit) e.Cancel = true;
         }
     }
 
@@ -895,6 +906,7 @@ public partial class MainWindow : Window
             // 대상 창을 앞으로 가져와 가려진 부분 없이 캡처되게 한다
             CaptureService.BringToForeground(target.Handle);
             await Task.Delay(350);
+            if (!IsCurrent(gen)) return;
 
             // 제목줄·테두리를 뺀 클라이언트 영역만 캡처
             var v = System.Windows.Forms.SystemInformation.VirtualScreen;
@@ -910,14 +922,20 @@ public partial class MainWindow : Window
             catch { }
             try
             {
+                bool limitReached = false;
                 var result = await ScrollCaptureService.RunAsync(area,
                     n => Dispatcher.Invoke(() =>
                     {
                         // 오래 걸리는 스크롤 캡처가 '갇힌 상태'로 오인되지 않게 진행 중임을 알린다
                         _capturingSince = DateTime.UtcNow;
                         toastText.Text = Loc.F("Scroll.Progress", n);
-                    }));
-                if (result != null) await HandleCaptured(gen, result);
+                    }), () => !IsCurrent(gen), () => limitReached = true);
+                if (!IsCurrent(gen)) return;
+                if (result != null)
+                {
+                    await HandleCaptured(gen, result);
+                    if (limitReached && IsCurrent(gen)) Notify(Loc.Get("Scroll.Limit"));
+                }
                 else Notify(Loc.Get("Scroll.Failed"));
             }
             finally { toast.Close(); }
@@ -1045,35 +1063,42 @@ public partial class MainWindow : Window
         // 모든 캡처는 목록에 누적되어 언제든 다시 열어 편집할 수 있다
         // 스크롤 캡처처럼 큰 이미지도 UI가 멈추지 않게 인코딩은 백그라운드에서.
         // 250ms 이상 걸리면 "처리 중…" 토스트로 진행 상황을 보여준다.
-        var item = await FeedbackService.WithBusyToastAsync(HistoryService.AddAsync(image));
+        bool Cancelled() => !IsCurrent(gen);
+        var (item, png) = await FeedbackService.WithBusyToastAsync(HistoryService.AddAsync(image, Cancelled));
+        if (Cancelled()) return;
 
-        // 클립보드에는 DIB + PNG + 파일까지 함께 올려 어디든 바로 붙여넣게 한다
-        bool copied = false;
-        if (S.AlwaysCopyToClipboard)
-            copied = await CaptureService.CopyToClipboardAsync(image, item?.FilePath);
+        var action = S.AfterCapture;
+        var options = S.ExportOptions();
+        bool copy = S.AlwaysCopyToClipboard || action != AfterCaptureAction.OpenEditor || item == null;
+        bool copied = copy && await CaptureService.CopyToClipboardAsync(image, item?.FilePath, png, Cancelled);
+        if (Cancelled()) return;
 
-        switch (S.AfterCapture)
+        switch (action)
         {
             case AfterCaptureAction.OpenEditor:
                 if (item != null) OpenEditor(item);
-                else
-                {
-                    // 히스토리 저장 실패(디스크 부족 등): 캡처를 조용히 잃지 않는다
-                    if (!copied) copied = await CaptureService.CopyToClipboardAsync(image);
-                    Notify(Loc.Get(copied ? "Main.Hint.HistorySaveFailed" : "Msg.CopyFailed"));
-                }
+                if (copy && !copied) Notify(Loc.Get("Msg.CopyFailed"));
+                else if (item == null) Notify(Loc.Get("Main.Hint.HistorySaveFailed"));
                 break;
 
             case AfterCaptureAction.SaveAndCopy:
-                var path = S.NewFilePath();
-                await Task.Run(() => CaptureService.SaveToFile(image, path, S.JpgQuality));
-                if (!copied && S.AlwaysCopyToClipboard == false)
-                    copied = await CaptureService.CopyToClipboardAsync(image, item?.FilePath);
-                Notify(Loc.F("Main.Hint.Saved", System.IO.Path.GetFileName(path)));
+                try
+                {
+                    var path = await Task.Run(() => options.Save(image, png));
+                    if (!Cancelled()) Notify(copied ? Loc.F("Main.Hint.Saved", System.IO.Path.GetFileName(path))
+                        : Loc.Get("Editor.SavedCopyFailed"));
+                }
+                catch
+                {
+                    if (!Cancelled())
+                    {
+                        if (item != null) OpenEditor(item);
+                        Notify(Loc.Get("Editor.SaveFailed"));
+                    }
+                }
                 break;
 
             case AfterCaptureAction.CopyOnly:
-                if (!copied) copied = await CaptureService.CopyToClipboardAsync(image, item?.FilePath);
                 Notify(Loc.Get(copied ? "Main.Hint.Copied" : "Msg.CopyFailed"));
                 break;
         }

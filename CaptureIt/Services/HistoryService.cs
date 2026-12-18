@@ -39,24 +39,21 @@ public class HistoryItem : INotifyPropertyChanged
             {
                 _thumbLoading = true;
                 int version = _thumbVersion;
-                Task.Run(() =>
-                {
-                    var bmp = LoadBitmap(decodeWidth: 220);   // Freeze되어 스레드 간 공유 안전
-                    if (version != _thumbVersion) return;     // 그 사이 Invalidate됨: 낡은 결과 폐기
-                    if (bmp == null)
-                    {
-                        // 실패를 알리면 바인딩이 다시 getter를 읽어 무한 재시도가 되므로 조용히 멈춘다
-                        _thumbFailed = true;
-                        _thumbLoading = false;
-                        return;
-                    }
-                    _thumb = bmp;
-                    _thumbLoading = false;
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Thumbnail)));
-                });
+                _ = LoadThumbnailAsync(version);
             }
             return null;   // 로드 전에는 회색 자리 표시
         }
+    }
+
+    private async Task LoadThumbnailAsync(int version)
+    {
+        // Resume on the UI dispatcher so Invalidate cannot race publication of a stale image.
+        var bmp = await Task.Run(() => LoadBitmap(decodeWidth: 220));
+        if (version != _thumbVersion) return;
+        _thumbLoading = false;
+        _thumbFailed = bmp == null;
+        _thumb = bmp;
+        if (bmp != null) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Thumbnail)));
     }
 
     /// <summary>편집용 원본을 백그라운드에서 디코딩한다 (UI 스레드 프리즈 방지).</summary>
@@ -70,16 +67,20 @@ public class HistoryItem : INotifyPropertyChanged
     {
         try
         {
-            // 파일은 바이트로 짧게 읽고 디코딩은 메모리에서: 디코딩(수백 ms) 동안
-            // 파일 핸들을 잡지 않아 저장/undo의 쓰기와 충돌하지 않는다.
-            var bytes = HistoryService.ReadFileWithRetry(FilePath);
-            if (bytes == null) return null;
-
-            using var ms = new MemoryStream(bytes);
+            // Atomically replaced PNGs stay readable through this handle. Avoid retaining the
+            // full compressed PNG in a MemoryStream for each cached thumbnail.
+            using var stream = HistoryService.OpenRead(FilePath);
             var bi = new BitmapImage();
             bi.BeginInit();
-            bi.StreamSource = ms;
-            if (decodeWidth > 0) bi.DecodePixelWidth = decodeWidth;
+            bi.StreamSource = stream;
+            if (decodeWidth > 0)
+            {
+                // Limit both axes without upscaling small captures or distorting the aspect ratio.
+                if (Height > 120 && (double)Height * decodeWidth > (double)Width * 120)
+                    bi.DecodePixelHeight = 120;
+                else if (Width > decodeWidth || Width <= 0)
+                    bi.DecodePixelWidth = decodeWidth;
+            }
             bi.CacheOption = BitmapCacheOption.OnLoad;
             bi.EndInit();
             bi.Freeze();
@@ -113,9 +114,7 @@ public static class HistoryService
     /// <summary>편집기에서 열어 둔 항목: 100장 초과 정리에서 제외해 편집 중 작업을 보호한다.</summary>
     public static HistoryItem? Pinned { get; set; }
 
-    private static string Dir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                     "CaptureIt", "History");
+    private static string Dir => Path.Combine(Models.AppSettings.DataDirectory, "History");
 
     private static string IndexPath => Path.Combine(Dir, "history.json");
 
@@ -132,13 +131,8 @@ public static class HistoryService
             Items.Clear();
             foreach (var item in list)
             {
-                // 폴더 이전(EasyCapture → CaptureIt) 등으로 절대 경로가 바뀐 경우 파일명으로 복구
-                if (!File.Exists(item.FilePath))
-                {
-                    var relocated = Path.Combine(Dir, Path.GetFileName(item.FilePath));
-                    if (!File.Exists(relocated)) continue;
-                    item.FilePath = relocated;
-                }
+                if (item == null || FileStore.HistoryPath(Dir, item.FilePath) is not { } path) continue;
+                item.FilePath = path;
                 Items.Add(item);
             }
         }
@@ -150,23 +144,26 @@ public static class HistoryService
         try
         {
             Directory.CreateDirectory(Dir);
-            // 임시 파일에 쓴 뒤 교체: 도중에 크래시/디스크 풀이어도 기존 인덱스가 살아남는다
-            var tmp = IndexPath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(Items.ToList(), JsonOpts));
-            File.Move(tmp, IndexPath, overwrite: true);
+            FileStore.Replace(IndexPath, stream => JsonSerializer.Serialize(stream, Items, JsonOpts));
         }
         catch { }
     }
 
-    /// <summary>짧은 공유 위반(다른 스레드의 순간적 읽기/쓰기)을 재시도로 흡수하며 읽는다.</summary>
-    internal static byte[]? ReadFileWithRetry(string path)
+    internal static FileStream OpenRead(string path)
     {
         for (int attempt = 0; ; attempt++)
         {
-            try { return File.ReadAllBytes(path); }
+            try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); }
             catch (IOException) when (attempt < 4) { Thread.Sleep(40); }
-            catch { return null; }
         }
+    }
+
+    private static byte[] ReadSnapshot(string path)
+    {
+        using var stream = OpenRead(path);
+        var bytes = new byte[checked((int)stream.Length)];
+        stream.ReadExactly(bytes);
+        return bytes;
     }
 
     /// <summary>짧은 공유 위반을 재시도로 흡수하며 쓴다. 성공 여부 반환.</summary>
@@ -176,7 +173,7 @@ public static class HistoryService
         {
             try
             {
-                File.WriteAllBytes(path, bytes);
+                FileStore.WriteBytes(path, bytes);
                 return true;
             }
             catch (IOException) when (attempt < 4) { Thread.Sleep(40); }
@@ -184,78 +181,51 @@ public static class HistoryService
         }
     }
 
-    /// <summary>새 캡처를 목록 맨 앞에 추가한다 (원본 PNG를 히스토리 폴더에 저장).</summary>
-    public static HistoryItem? Add(BitmapSource image)
+    /// <summary>Encode once for history, clipboard and optional export. Publish on the UI thread.</summary>
+    public static async Task<(HistoryItem? item, byte[]? png)> AddAsync(BitmapSource image,
+        Func<bool>? cancelled = null)
     {
+        var item = new HistoryItem { Width = image.PixelWidth, Height = image.PixelHeight };
+        item.FilePath = Path.Combine(Dir, $"{item.Id}.png");
+        byte[]? png = null;
         try
         {
-            Directory.CreateDirectory(Dir);
-            var item = new HistoryItem
+            await Task.Run(() =>
             {
-                Width = image.PixelWidth,
-                Height = image.PixelHeight,
-                CreatedAt = DateTime.Now
-            };
-            item.FilePath = Path.Combine(Dir, $"{item.Id}.png");
-            CaptureService.SaveToFile(image, item.FilePath);
-
-            Items.Insert(0, item);
-            TrimToLimit();
-            SaveIndex();
-            return item;
-        }
-        catch { return null; }
-    }
-
-    /// <summary>큰 이미지도 UI를 멈추지 않도록 PNG 인코딩을 백그라운드에서 수행하는 버전.</summary>
-    public static async Task<HistoryItem?> AddAsync(BitmapSource image)
-    {
-        try
-        {
-            Directory.CreateDirectory(Dir);
-            var item = new HistoryItem
+                png = CaptureService.EncodePng(image);
+                Directory.CreateDirectory(Dir);
+                FileStore.WriteBytes(item.FilePath, png);
+            });
+            if (cancelled?.Invoke() == true)
             {
-                Width = image.PixelWidth,
-                Height = image.PixelHeight,
-                CreatedAt = DateTime.Now
-            };
-            item.FilePath = Path.Combine(Dir, $"{item.Id}.png");
-            await Task.Run(() => CaptureService.SaveToFile(image, item.FilePath));   // image는 Frozen
-
-            Items.Insert(0, item);
-            TrimToLimit();
-            SaveIndex();
-            return item;
-        }
-        catch { return null; }
-    }
-
-    /// <summary>편집 결과로 항목 이미지를 교체한다 (편집 내용이 목록에도 반영되도록).
-    /// 교체 전 상태를 스냅샷으로 남겨 Ctrl+Z로 되돌릴 수 있다.
-    /// 쓰기가 성공했을 때만 스냅샷·크기를 갱신해 실패 시 상태가 어긋나지 않는다.</summary>
-    public static void UpdateImage(HistoryItem item, BitmapSource image)
-    {
-        try
-        {
-            byte[] bytes;
-            using (var ms = new MemoryStream())
-            {
-                var encoder = new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(image));
-                encoder.Save(ms);
-                bytes = ms.ToArray();
+                File.Delete(item.FilePath);
+                return (null, null);
             }
+            Items.Insert(0, item);
+            TrimToLimit();
+            SaveIndex();
+            return (item, png);
+        }
+        catch { return (null, png); }
+    }
 
-            var prev = File.Exists(item.FilePath) ? ReadFileWithRetry(item.FilePath) : null;
-            if (!WriteFileWithRetry(item.FilePath, bytes)) return;   // 실패: 파일·스택 모두 무손상
+    /// <summary>Only commit the undo stack and dimensions after replacing the PNG.</summary>
+    public static bool UpdateImage(HistoryItem item, BitmapSource image, byte[]? png = null)
+    {
+        try
+        {
+            var prev = ReadSnapshot(item.FilePath);
+            if (!WriteFileWithRetry(item.FilePath, png ?? CaptureService.EncodePng(image)))
+                return false;
 
-            if (prev != null) PushImageUndo(item, prev);
+            PushImageUndo(item, prev);
             item.Width = image.PixelWidth;
             item.Height = image.PixelHeight;
             item.Invalidate();
             SaveIndex();
+            return true;
         }
-        catch { }
+        catch { return false; }
     }
 
     // ── 이미지 단계 실행취소 (합성·자르기·저장으로 구워진 편집을 되돌리기, 세션 한정) ──
@@ -276,59 +246,42 @@ public static class HistoryService
     /// <summary>새 주석이 추가되면 이미지 '다시 실행' 이력을 무효화한다 (표준 undo 규칙).</summary>
     public static void ClearImageRedo(HistoryItem item) => _imgRedo.Remove(item.Id);
 
-    /// <summary>항목 이미지를 직전 편집 상태로 되돌린다. 성공 여부 반환.
-    /// 파일 쓰기가 성공한 뒤에만 스택을 옮겨, 실패해도 이력이 소실되지 않는다.</summary>
-    public static bool UndoImage(HistoryItem item)
+    public static bool CanUndo(HistoryItem item) =>
+        _imgUndo.TryGetValue(item.Id, out var list) && list.Count > 0;
+    public static bool CanRedo(HistoryItem item) =>
+        _imgRedo.TryGetValue(item.Id, out var stack) && stack.Count > 0;
+
+    // Decode before committing. A corrupt snapshot or a locked file must leave both stacks intact.
+    public static BitmapSource? Restore(HistoryItem item, bool redo)
     {
-        if (!_imgUndo.TryGetValue(item.Id, out var list) || list.Count == 0) return false;
+        if (redo ? !CanRedo(item) : !CanUndo(item)) return null;
+        var bytes = redo ? _imgRedo[item.Id].Peek() : _imgUndo[item.Id].Last!.Value;
         try
         {
-            var current = ReadFileWithRetry(item.FilePath);
-            if (current == null) return false;
+            var current = ReadSnapshot(item.FilePath);
+            using var ms = new MemoryStream(bytes);
+            var frame = BitmapFrame.Create(ms, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            frame.Freeze();
+            if (!WriteFileWithRetry(item.FilePath, bytes)) return null;
 
-            var bytes = list.Last!.Value;
-            if (!WriteFileWithRetry(item.FilePath, bytes)) return false;
-
-            list.RemoveLast();
-            if (!_imgRedo.TryGetValue(item.Id, out var redo)) _imgRedo[item.Id] = redo = new();
-            redo.Push(current);
-            RefreshDimensions(item, bytes);
+            if (redo)
+            {
+                _imgRedo[item.Id].Pop();
+                _imgUndo[item.Id].AddLast(current);
+            }
+            else
+            {
+                _imgUndo[item.Id].RemoveLast();
+                if (!_imgRedo.TryGetValue(item.Id, out var stack)) _imgRedo[item.Id] = stack = new();
+                stack.Push(current);
+            }
+            item.Width = frame.PixelWidth;
+            item.Height = frame.PixelHeight;
             item.Invalidate();
             SaveIndex();
-            return true;
+            return frame;
         }
-        catch { return false; }
-    }
-
-    /// <summary>되돌린 편집을 다시 적용한다. 성공 여부 반환.</summary>
-    public static bool RedoImage(HistoryItem item)
-    {
-        if (!_imgRedo.TryGetValue(item.Id, out var redo) || redo.Count == 0) return false;
-        try
-        {
-            var current = ReadFileWithRetry(item.FilePath);
-            if (current == null) return false;
-
-            var bytes = redo.Peek();
-            if (!WriteFileWithRetry(item.FilePath, bytes)) return false;
-
-            redo.Pop();
-            if (!_imgUndo.TryGetValue(item.Id, out var list)) _imgUndo[item.Id] = list = new();
-            list.AddLast(current);
-            RefreshDimensions(item, bytes);
-            item.Invalidate();
-            SaveIndex();
-            return true;
-        }
-        catch { return false; }
-    }
-
-    private static void RefreshDimensions(HistoryItem item, byte[] png)
-    {
-        using var ms = new MemoryStream(png);
-        var frame = BitmapFrame.Create(ms, BitmapCreateOptions.DelayCreation, BitmapCacheOption.OnLoad);
-        item.Width = frame.PixelWidth;
-        item.Height = frame.PixelHeight;
+        catch { return null; }
     }
 
     private static void DropImageHistory(HistoryItem item)

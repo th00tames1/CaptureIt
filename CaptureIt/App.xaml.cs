@@ -73,12 +73,16 @@ public partial class App : Application
         // 숨김 테스트 인자: --editor (전체 화면을 캡처해 편집기 바로 열기)
         if (e.Args.Contains("--editor"))
         {
-            var img = CaptureService.ToBitmapSource(CaptureService.CaptureVirtualScreen());
-            var item = HistoryService.Add(img);
+            using var shot = CaptureService.CaptureVirtualScreen();
+            var img = CaptureService.ToBitmapSource(shot);
             var main0 = new MainWindow();
             MainWindow = main0;
             main0.InitTrayOnly();   // 트레이·단축키가 있어야 종료 경로가 생긴다
-            main0.OpenEditor(item);
+            Dispatcher.BeginInvoke(async () =>
+            {
+                var (item, _) = await HistoryService.AddAsync(img);
+                main0.OpenEditor(item);
+            });
             return;
         }
 

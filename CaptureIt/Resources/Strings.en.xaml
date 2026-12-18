@@ -58,6 +58,7 @@
     <sys:String x:Key="Viewfinder.Capture">Capture</sys:String>
     <sys:String x:Key="Viewfinder.Tip">The capture frame stays pinned. Change the content, then press Capture or Enter  ·  Esc to close</sys:String>
     <sys:String x:Key="Scroll.Progress">Scroll capture… images: {0}  ·  Esc to stop</sys:String>
+    <sys:String x:Key="Scroll.Limit">Scroll capture reached its size or frame limit. The image may end before the bottom of the page.</sys:String>
     <sys:String x:Key="Scroll.Failed">Scroll capture failed. Check that the selected region scrolls.</sys:String>
 
     <!-- Tray -->
@@ -82,7 +83,7 @@
     <sys:String x:Key="Editor.Tip.NewCapture">Starts a new capture using the last capture mode</sys:String>
     <sys:String x:Key="Editor.MainWindow">Main window</sys:String>
     <sys:String x:Key="Editor.Tip.MainWindow">Show the main window (Ctrl+M)</sys:String>
-    <sys:String x:Key="Editor.Select">Select</sys:String>
+    <sys:String x:Key="Editor.Select">Pan</sys:String>
     <sys:String x:Key="Editor.Pen">Pen</sys:String>
     <sys:String x:Key="Editor.Highlight">Highlighter</sys:String>
     <sys:String x:Key="Editor.Line">Line</sys:String>
@@ -94,7 +95,7 @@
     <sys:String x:Key="Editor.Mosaic">Pixelate</sys:String>
     <sys:String x:Key="Editor.Eraser">Eraser</sys:String>
     <sys:String x:Key="Editor.Crop">Crop</sys:String>
-    <sys:String x:Key="Editor.Tip.Select">Select / move (no drawing)</sys:String>
+    <sys:String x:Key="Editor.Tip.Select">Drag to move around a zoomed image</sys:String>
     <sys:String x:Key="Editor.Tip.Pen">Pen: draw freely</sys:String>
     <sys:String x:Key="Editor.Tip.Highlight">Highlighter: translucent highlight</sys:String>
     <sys:String x:Key="Editor.Tip.Line">Draw a straight line</sys:String>
@@ -126,6 +127,21 @@
     <sys:String x:Key="Editor.Tip.Copy">Copy to clipboard (Ctrl+C)</sys:String>
     <sys:String x:Key="Editor.Tip.SaveAs">Save with a custom name and location</sys:String>
     <sys:String x:Key="Editor.Tip.Save">Save to the save folder (Ctrl+S)</sys:String>
+    <sys:String x:Key="Editor.ZoomIn">Zoom in (Ctrl +)</sys:String>
+    <sys:String x:Key="Editor.ZoomOut">Zoom out (Ctrl −)</sys:String>
+    <sys:String x:Key="Editor.Fit">Fit</sys:String>
+    <sys:String x:Key="Editor.Tip.Fit">Fit to window (Ctrl+0)</sys:String>
+    <sys:String x:Key="Editor.Tip.ActualSize">Actual size (Ctrl+1)</sys:String>
+    <sys:String x:Key="Editor.ShowHistory">Show history</sys:String>
+    <sys:String x:Key="Editor.HideHistory">Hide history</sys:String>
+    <sys:String x:Key="Editor.Tip.History">Toggle recent captures (F9)</sys:String>
+    <sys:String x:Key="Editor.Loading">Opening capture…</sys:String>
+    <sys:String x:Key="Editor.LoadFailed">Could not open this capture. Check the file and try again.</sys:String>
+    <sys:String x:Key="Editor.HistoryWriteFailed">Could not update history. Use Save as to keep your edits.</sys:String>
+    <sys:String x:Key="Editor.ExportedOnly">File saved. Edits are still pending in history.</sys:String>
+    <sys:String x:Key="Editor.SavedCopyFailed">File saved. Clipboard copy failed.</sys:String>
+    <sys:String x:Key="Editor.Saving">Saving image {0} of {1}…</sys:String>
+    <sys:String x:Key="Settings.InvalidPrefix">Remove special characters such as /, \ or * from the filename prefix.</sys:String>
     <sys:String x:Key="Editor.ZoomHint">(Ctrl+wheel to zoom in and out)</sys:String>
     <sys:String x:Key="Editor.Status.Saved">Saved: {0}</sys:String>
     <sys:String x:Key="Editor.Status.Copied">Copied to the clipboard.</sys:String>
@@ -133,7 +149,7 @@
     <sys:String x:Key="Editor.Status.Cleared">All annotations cleared.</sys:String>
     <sys:String x:Key="Editor.Status.ImageUndo">Reverted to the previous edit state (Ctrl+Y to reapply).</sys:String>
     <sys:String x:Key="Editor.Status.ImageRedo">Edit reapplied.</sys:String>
-    <sys:String x:Key="Editor.Status.SavedAll">Images saved to the save folder: {0}</sys:String>
+    <sys:String x:Key="Editor.Status.SavedAll">Saved {0} of {1} images.</sys:String>
     <sys:String x:Key="Editor.Empty">No captures yet&#x0a;Select New capture or press a hotkey to start</sys:String>
     <sys:String x:Key="Editor.SaveFailed">Could not save the image. Choose another location.</sys:String>
     <sys:String x:Key="Editor.ResetConfirm">Clear all annotations on this capture?</sys:String>

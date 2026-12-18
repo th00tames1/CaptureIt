@@ -37,10 +37,7 @@ public class AnnotCanvas : Control
     public override void Render(DrawingContext ctx)
     {
         if (Image == null) return;
-        var full = new Rect(0, 0, Width, Height);
-        ctx.DrawImage(Image, new Rect(Image.Size), full);
-
-        foreach (var ann in Annotations) Draw(ctx, ann);
+        DrawContent(ctx);
         if (Preview != null) Draw(ctx, Preview);
 
         if (CropPreview is { } crop)
@@ -53,6 +50,13 @@ public class AnnotCanvas : Control
             ctx.FillRectangle(dim, new Rect(crop.Right, crop.Y, Math.Max(0, Width - crop.Right), crop.Height));
             ctx.DrawRectangle(new Pen(Brushes.White, 2, dashStyle: new DashStyle(new double[] { 4, 3 }, 0)), crop);
         }
+    }
+
+    private void DrawContent(DrawingContext ctx)
+    {
+        if (Image == null) return;
+        ctx.DrawImage(Image, new Rect(Image.Size), new Rect(0, 0, Width, Height));
+        foreach (var ann in Annotations) Draw(ctx, ann);
     }
 
     private static void Draw(DrawingContext ctx, Ann ann)
@@ -86,7 +90,7 @@ public class AnnotCanvas : Control
         var v = a.To - a.From;
         var len = Math.Sqrt(v.X * v.X + v.Y * v.Y);
         if (len < 1) return a.To;
-        var head = Math.Max(10, a.Thickness * 3.2);
+        var head = Math.Min(len, Math.Max(10, a.Thickness * 3.2));
         return a.To - v * (head / len);
     }
 
@@ -98,7 +102,7 @@ public class AnnotCanvas : Control
         if (len < 1) return geo;
         var dir = v / len;
         var perp = new Vector(-dir.Y, dir.X);
-        var headLen = Math.Max(10, a.Thickness * 3.2);
+        var headLen = Math.Min(len, Math.Max(10, a.Thickness * 3.2));
         var headW = headLen * 0.75;
         var basePt = a.To - dir * headLen;
         using var g = geo.Open();
@@ -115,44 +119,20 @@ public class AnnotCanvas : Control
         if (Image == null) return null;
         int w = Image.PixelSize.Width, h = Image.PixelSize.Height;
 
-        // 자르기/미리보기 표시는 내보내기에서 제외
-        var savedCrop = CropPreview;
-        var savedPreview = Preview;
-        CropPreview = null;
-        Preview = null;
-
+        var area = cropRect ?? new Rect(0, 0, w, h);
+        int x = Math.Clamp((int)area.X, 0, w - 1), y = Math.Clamp((int)area.Y, 0, h - 1);
+        int cw = Math.Clamp((int)area.Width, 1, w - x), ch = Math.Clamp((int)area.Height, 1, h - y);
         try
         {
-            var rtb = new RenderTargetBitmap(new PixelSize(w, h), new Vector(96, 96));
-            Measure(new Size(w, h));
-            Arrange(new Rect(0, 0, w, h));
-            rtb.Render(this);
-
-            if (cropRect is { } c)
-            {
-                int cx = Math.Clamp((int)c.X, 0, w - 1);
-                int cy = Math.Clamp((int)c.Y, 0, h - 1);
-                int cw = Math.Clamp((int)c.Width, 1, w - cx);
-                int ch = Math.Clamp((int)c.Height, 1, h - cy);
-
-                var cropped = new RenderTargetBitmap(new PixelSize(cw, ch), new Vector(96, 96));
-                using (var ctx2 = cropped.CreateDrawingContext())
-                    ctx2.DrawImage(rtb, new Rect(cx, cy, cw, ch), new Rect(0, 0, cw, ch));
-                using var ms2 = new MemoryStream();
-                cropped.Save(ms2);
-                return ms2.ToArray();
-            }
-
+            // Draw only the output area, without resizing the live control or including previews.
+            using var target = new RenderTargetBitmap(new PixelSize(cw, ch), new Vector(96, 96));
+            using (var ctx = target.CreateDrawingContext())
+            using (ctx.PushTransform(Matrix.CreateTranslation(-x, -y)))
+                DrawContent(ctx);
             using var ms = new MemoryStream();
-            rtb.Save(ms);
+            target.Save(ms);
             return ms.ToArray();
         }
         catch { return null; }
-        finally
-        {
-            CropPreview = savedCrop;
-            Preview = savedPreview;
-            InvalidateVisual();
-        }
     }
 }

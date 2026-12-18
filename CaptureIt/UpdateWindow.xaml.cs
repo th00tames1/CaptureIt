@@ -65,6 +65,12 @@ public partial class UpdateWindow : Window
             });
             var path = await UpdateService.DownloadInstallerAsync(_info, progress, _cts.Token);
 
+            _cts.Token.ThrowIfCancellationRequested();
+            if (Application.Current.MainWindow is MainWindow main && !main.PrepareExit())
+            {
+                Close();
+                return;
+            }
             TxtProgress.Text = Loc.Get("Update.Installing");
             UpdateService.RunInstallerAndExit(path);
         }

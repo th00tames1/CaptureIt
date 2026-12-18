@@ -67,7 +67,8 @@ Made by **Heechan Jeong** · MIT License
 
 - Every capture lands in the history list (up to 100, persisted across restarts)
 - Thumbnails in the editor sidebar. Click any item to reopen it for editing.
-- In-progress annotations are auto-baked into the item when you switch away
+- When you switch captures, the editor saves your annotations to history. If the write fails, the editor keeps your work open. Use **Save as** to export a copy.
+- **Save all** shows progress and how many images were saved. PNG exports reuse the original files.
 - `Ctrl+C` directly on a list item → paste anywhere (image for chats/documents, file for Explorer/messengers)
 - Even baked edits (flatten/crop/save) can be stepped back with `Ctrl+Z` / reapplied with `Ctrl+Y` (8 steps per item)
 
@@ -77,7 +78,9 @@ Made by **Heechan Jeong** · MIT License
 - Box/circle fill & outline colors (incl. transparent), text font & size options
 - Pen/marker-shaped cursors that follow your current color
 - Pixelate (privacy mosaic), eraser, crop, clear-all
-- 8 colors, 4 stroke sizes, `Ctrl+wheel` zoom
+- 8 colors and 9 stroke widths
+- Zoom around the pointer with `Ctrl+wheel`. Drag with Pan to move around the image.
+- Fit to window (`Ctrl+0`), actual size (`Ctrl+1`), and show or hide recent captures (`F9`)
 - Save (`Ctrl+S`), copy (`Ctrl+C`), save-as PNG/JPG/BMP
 
 ### Convenience
@@ -100,7 +103,7 @@ handles Wayland, multi-monitor and permissions best.
 |---|---|
 | Region / full-screen capture | ✅ (native OS region UI on macOS/Linux) |
 | Annotations: pen, box, arrow | ✅ |
-| Crop · undo | ✅ |
+| Crop · undo and redo annotations | ✅ |
 | Capture history (100 items) | ✅ |
 | Copy to clipboard · save PNG | ✅ |
 | English / Korean | ✅ |
@@ -116,12 +119,20 @@ dotnet run --project CaptureIt
 dotnet run --project CaptureIt.Cross
 ```
 
+Run the regression checks on a Windows desktop with the .NET 8 SDK. Both use temporary files and leave your capture history and clipboard alone.
+
+```powershell
+dotnet run --project tests/CaptureIt.Checks -c Release
+dotnet run --project tests/CaptureIt.Cross.Checks -c Release
+```
+
 Release binaries are produced automatically by
 [.github/workflows/release.yml](.github/workflows/release.yml) on every version tag.
 
 ## Known limitations
 
 - Windows: the app is per-monitor DPI aware (v2); mixed-DPI multi-monitor setups are supported. If you spot a coordinate offset on an unusual arrangement, please report it.
+- Scrolling capture stops at 220 frames, 60,000 rows or 512 MiB of pixel rows, whichever comes first. A notification warns you if the image may be incomplete.
 - Scrolling capture drives the window's own scrollbar, so pages that hijack the wheel (some slideshows/maps) may not stitch cleanly.
 - The macOS/Linux edition is built in CI; day-to-day testing happens on Windows. Please [report issues](https://github.com/th00tames1/CaptureIt/issues).
 

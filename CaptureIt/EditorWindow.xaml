@@ -6,27 +6,42 @@
         Background="{StaticResource WindowBg}"
         FontFamily="Malgun Gothic" UseLayoutRounding="True"
         WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <Style x:Key="ViewButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{StaticResource TextMain}"/>
+            <Setter Property="MinWidth" Value="30"/>
+            <Setter Property="Margin" Value="2,0"/>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{StaticResource PrimaryDarkBrush}"/>
+                    <Setter Property="Background" Value="{StaticResource PrimaryLightBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="30"/>
+            <RowDefinition Height="40"/>
         </Grid.RowDefinitions>
 
         <!-- ══ 도구 모음 ══ -->
         <Border Grid.Row="0" Background="{StaticResource CardBg}"
                 BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,0,1" Padding="10,7">
-            <Grid>
+            <Grid x:Name="Toolbar" SizeChanged="Toolbar_SizeChanged">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-
-                <!-- 도구 모음은 우측 저장 버튼과 다른 열에 둔다. 창이 좁아져도 버튼을
-                     밀어내지 않고 가로 스크롤로 모든 도구에 접근한다 -->
-                <ScrollViewer Grid.Column="0" Focusable="False"
+                <ScrollViewer x:Name="DrawingTools" Focusable="False"
                               HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                <StackPanel Orientation="Horizontal">
+                <StackPanel x:Name="ToolStrip" HorizontalAlignment="Left" Orientation="Horizontal" SizeChanged="Toolbar_SizeChanged">
 
                     <!-- 메인 창 다시 보기: 캡처 후 편집기만 남으면 툴바를 못 찾는 경우가 많아
                          맨 왼쪽(도구 표시 여부와 무관하게 위치가 고정되는 자리)에 둔다 -->
@@ -184,7 +199,12 @@
                         </StackPanel>
                     </RadioButton>
 
-                    <Rectangle Width="1" Height="42" Fill="{StaticResource BorderSoft}" Margin="7,0"/>
+                </StackPanel>
+                </ScrollViewer>
+
+                <DockPanel x:Name="OptionsBar" Grid.Column="1" VerticalAlignment="Center">
+                <StackPanel x:Name="OptionStrip" DockPanel.Dock="Left" Orientation="Horizontal" SizeChanged="Toolbar_SizeChanged">
+                    <Rectangle x:Name="OptionDivider" Width="1" Height="42" Fill="{StaticResource BorderSoft}" Margin="7,0"/>
 
                     <!-- 색상: 현재 색 하나만 보이고, 누르면 팔레트 팝업이 뜬다 (가로 공간 절약) -->
                     <StackPanel VerticalAlignment="Center" Margin="4,0,0,0">
@@ -302,10 +322,9 @@
                         </Canvas>
                     </Button>
                 </StackPanel>
-                </ScrollViewer>
-
                 <!-- 우측: 저장/복사 -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <StackPanel x:Name="SaveStrip" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            SizeChanged="Toolbar_SizeChanged">
                     <Button x:Name="BtnCopy" Style="{StaticResource GhostButton}" Click="Copy_Click" ToolTip="{DynamicResource Editor.Tip.Copy}">
                         <StackPanel Orientation="Horizontal">
                             <Path Data="M5,1 L13,1 L13,11 L5,11 Z M3,4 L3,14 L11,14"
@@ -328,6 +347,7 @@
                         </StackPanel>
                     </Button>
                 </StackPanel>
+                </DockPanel>
             </Grid>
         </Border>
 
@@ -335,7 +355,7 @@
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="236"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
             <!-- 캔버스 -->
@@ -348,13 +368,19 @@
                         <Grid.Effect>
                             <DropShadowEffect BlurRadius="18" ShadowDepth="1" Opacity="0.25" Color="#1F2937"/>
                         </Grid.Effect>
-                        <Image x:Name="BaseImage" Stretch="None" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                        <Image x:Name="BaseImage" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top"/>
                         <Canvas x:Name="DrawCanvas" Background="Transparent"
                                 MouseLeftButtonDown="Canvas_MouseDown"
                                 MouseMove="Canvas_MouseMove"
                                 MouseLeftButtonUp="Canvas_MouseUp"/>
                     </Grid>
                 </ScrollViewer>
+                <Border x:Name="LoadingPanel" Background="#D9EDF0F5" Visibility="Collapsed" Panel.ZIndex="1">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <TextBlock Text="{DynamicResource Editor.Loading}" Foreground="{StaticResource TextMain}"/>
+                        <ProgressBar IsIndeterminate="True" Height="3" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Border>
                 <!-- 빈 상태 -->
                 <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center"
                             Visibility="Collapsed" IsHitTestVisible="False">
@@ -369,7 +395,7 @@
             </Grid>
 
             <!-- 캡처 목록 사이드바: 최근 캡처를 항상 곁에 두고 즉시 전환·편집 -->
-            <Border Grid.Column="1" Background="{StaticResource CardBg}"
+            <Border x:Name="HistoryPanel" Width="236" Grid.Column="1" Background="{StaticResource CardBg}"
                     BorderBrush="{StaticResource BorderSoft}" BorderThickness="1,0,0,0">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -391,6 +417,7 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              SelectionChanged="HistoryList_SelectionChanged"
                              KeyDown="HistoryList_KeyDown"
+                             VirtualizingPanel.VirtualizationMode="Recycling"
                              VirtualizingPanel.ScrollUnit="Pixel">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
@@ -474,11 +501,11 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <Button Grid.Column="0" Style="{StaticResource GhostButton}" Padding="8,6" Margin="0,0,4,0"
-                                    Click="HistorySaveAll_Click">
+                                    x:Name="BtnSaveAll" Click="HistorySaveAll_Click">
                                 <TextBlock Text="{DynamicResource History.SaveAll}" FontSize="11"/>
                             </Button>
                             <Button Grid.Column="1" Style="{StaticResource GhostButton}" Padding="8,6" Margin="4,0,0,0"
-                                    Click="HistoryDeleteAll_Click">
+                                    x:Name="BtnDeleteAll" Click="HistoryDeleteAll_Click">
                                 <TextBlock Text="{DynamicResource History.DeleteAll}" FontSize="11" Foreground="{StaticResource DangerBrush}"/>
                             </Button>
                         </Grid>
@@ -487,19 +514,38 @@
             </Border>
         </Grid>
 
-        <!-- ══ 상태 바 ══ -->
+        <!-- 상태 바 -->
         <Border Grid.Row="2" Background="{StaticResource CardBg}"
                 BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,1,0,0" Padding="12,0">
-            <Grid>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="TxtImgSize" FontSize="11" Foreground="{StaticResource TextSub}"/>
-                    <TextBlock Text="  ·  " FontSize="11" Foreground="{StaticResource TextSub}"/>
-                    <TextBlock x:Name="TxtZoom" FontSize="11" Foreground="{StaticResource TextSub}" Text="100%"/>
-                    <TextBlock Text="  " FontSize="11"/>
-                    <TextBlock Text="{DynamicResource Editor.ZoomHint}" FontSize="11" Foreground="#A5ADBB"/>
+            <Grid VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="TxtImgSize" FontSize="12" Foreground="{StaticResource TextSub}"
+                           VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" x:Name="TxtStatus" FontSize="12" Margin="14,0" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" FontWeight="SemiBold"/>
+                <StackPanel Grid.Column="2" x:Name="ZoomControls" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource ViewButton}" Click="ZoomOut_Click" Content="−" FontSize="15"
+                            AutomationProperties.Name="{DynamicResource Editor.ZoomOut}" ToolTip="{DynamicResource Editor.ZoomOut}"/>
+                    <TextBlock x:Name="TxtZoom" FontSize="12" Foreground="{StaticResource TextMain}" Text="100%"
+                               MinWidth="45" TextAlignment="Center" VerticalAlignment="Center" ToolTip="{DynamicResource Editor.ZoomHint}"/>
+                    <Button Style="{StaticResource ViewButton}" Click="ZoomIn_Click" Content="+" FontSize="15"
+                            AutomationProperties.Name="{DynamicResource Editor.ZoomIn}" ToolTip="{DynamicResource Editor.ZoomIn}"/>
+                    <Button x:Name="BtnFit" Style="{StaticResource ViewButton}" Click="Fit_Click"
+                            ToolTipService.ShowOnDisabled="True" ToolTip="{DynamicResource Editor.Tip.Fit}"
+                            Content="{DynamicResource Editor.Fit}"/>
+                    <Button Style="{StaticResource ViewButton}" Click="ActualSize_Click" Content="100%"
+                            ToolTip="{DynamicResource Editor.Tip.ActualSize}"/>
                 </StackPanel>
-                <TextBlock x:Name="TxtStatus" FontSize="11" Foreground="{StaticResource PrimaryBrush}"
-                           HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                <StackPanel Grid.Column="3" Orientation="Horizontal">
+                    <Rectangle Width="1" Height="18" Fill="{StaticResource BorderSoft}" Margin="8,0"/>
+                    <Button x:Name="HistoryToggle" Style="{StaticResource ViewButton}" Click="ToggleHistory_Click"
+                            ToolTip="{DynamicResource Editor.Tip.History}" Content="{DynamicResource Editor.HideHistory}"/>
+                </StackPanel>
             </Grid>
         </Border>
     </Grid>

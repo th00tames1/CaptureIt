@@ -22,10 +22,14 @@ public static class ScrollCaptureService
     /// progress: 프레임 수 보고 콜백. 반환: 합성된 이미지 (스크롤 감지 실패 시 첫 프레임만).
     /// 브라우저 툴바 같은 고정 상단/하단 밴드를 자동 감지해 본문만 이어붙인다.
     /// </summary>
-    public static async Task<BitmapSource?> RunAsync(Rectangle region, Action<int> progress)
+    public static async Task<BitmapSource?> RunAsync(Rectangle region, Action<int> progress,
+        Func<bool> cancelled, Action onLimit)
     {
         int w = region.Width, h = region.Height;
-        if (w < 50 || h < 80) return null;
+        if (w < 50 || h < 80 || cancelled()) return null;
+        // Keep row storage bounded on wide monitors, including the fixed bands.
+        int rowLimit = Math.Min(MaxTotalHeight, (512 * 1024 * 1024) / (4 * w));
+        if (h > rowLimit) return null;
 
         // 휠 세기: 한 번에 조금씩만 스크롤해 겹침을 넉넉히 확보한다(측정 신뢰도 ↑).
         int notches = Math.Clamp((h - 60) / 300, 1, 2);
@@ -48,7 +52,8 @@ public static class ScrollCaptureService
 
             for (int frame = 0; frame < MaxFrames; frame++)
             {
-                if (await EscapePressedDuringDelay(0)) break;
+                if (cancelled()) return null;
+                if (CaptureService.IsEscapePressed()) break;
 
                 var (curFrame, curHashes) = await Task.Run(() =>
                 {
@@ -57,6 +62,7 @@ public static class ScrollCaptureService
                     return (f, HashRows(f, w));
                 });
 
+                if (cancelled()) return null;
                 if (prevHashes == null)
                 {
                     firstFrame = curFrame;
@@ -74,7 +80,7 @@ public static class ScrollCaptureService
                         if (d <= 0 && !same) d = EstimateScrollOffset(prev, curHashes, top, h - bottom);
                         return (same, d, top, bottom);
                     });
-                    fixedTop = ct; fixedBottom = cb;
+                    if (cancelled()) return null;
                     int contentTop = ct, contentBot = h - cb;
 
                     if (identical)
@@ -83,9 +89,12 @@ public static class ScrollCaptureService
                         bottomHits++;
                         if (bottomHits >= BottomConfirm) break;   // 진짜 끝
                         CaptureService.WheelDownAt(cursorX, cursorY, notches + bottomHits);
-                        if (await EscapePressedDuringDelay(SettleDelayMs + 150 * bottomHits)) break;
+                        if (await EscapePressedDuringDelay(SettleDelayMs + 150 * bottomHits, cancelled)) break;
                         continue;   // prev 유지, 다시 비교 (여기서는 append 안 함)
                     }
+                    // A delayed first scroll can yield identical frames. Only lock the bands
+                    // once content actually moves.
+                    fixedTop = ct; fixedBottom = cb;
                     bottomHits = 0;
 
                     // 첫 본문(첫 프레임의 본문 밴드)을 아직 안 넣었다면 지금 넣는다
@@ -102,24 +111,29 @@ public static class ScrollCaptureService
                                               : Math.Clamp(notches * 48, 20, (contentBot - contentTop) / 2));
                     if (offset > 0) lastGoodOffset = offset;
 
-                    for (int i = contentBot - step; i < contentBot; i++) contentRows.Add(curFrame[i]);
-                    if (contentRows.Count >= MaxTotalHeight) break;
+                    int available = rowLimit - ct - cb - contentRows.Count;
+                    int start = contentBot - step;
+                    for (int i = start; i < start + Math.Min(step, available); i++) contentRows.Add(curFrame[i]);
+                    lastFrame = curFrame;
+                    if (step >= available) { onLimit(); break; }
                 }
 
                 lastFrame = curFrame;
                 prevHashes = curHashes;
                 progress(frame + 1);
 
+                if (cancelled()) return null;
+                if (frame == MaxFrames - 1) { onLimit(); break; }
                 CaptureService.WheelDownAt(cursorX, cursorY, notches);
-                if (await EscapePressedDuringDelay(SettleDelayMs)) break;
+                if (await EscapePressedDuringDelay(SettleDelayMs, cancelled)) break;
             }
         }
         finally
         {
-            CaptureService.SetCursorPosition(savedCursor.X, savedCursor.Y);
+            if (!cancelled()) CaptureService.SetCursorPosition(savedCursor.X, savedCursor.Y);
         }
 
-        if (firstFrame == null) return null;
+        if (cancelled() || firstFrame == null) return null;
 
         // 최종 합성: 상단 고정 밴드(첫 프레임) + 본문 + 하단 고정 밴드(마지막 프레임)
         return await Task.Run(() =>
@@ -159,13 +173,13 @@ public static class ScrollCaptureService
     }
 
     /// <summary>지연 중에도 Esc 탭(짧은 입력)을 놓치지 않도록 25ms 간격으로 폴링한다.</summary>
-    private static async Task<bool> EscapePressedDuringDelay(int delayMs)
+    private static async Task<bool> EscapePressedDuringDelay(int delayMs, Func<bool> cancelled)
     {
-        if (CaptureService.IsEscapePressed()) return true;
+        if (cancelled() || CaptureService.IsEscapePressed()) return true;
         for (int waited = 0; waited < delayMs; waited += 25)
         {
             await Task.Delay(25);
-            if (CaptureService.IsEscapePressed()) return true;
+            if (cancelled() || CaptureService.IsEscapePressed()) return true;
         }
         return false;
     }
@@ -297,15 +311,18 @@ public static class ScrollCaptureService
         return 0;
     }
 
-    private static BitmapSource ComposeImage(List<byte[]> rows, int w)
+    internal static BitmapSource ComposeImage(List<byte[]> rows, int w)
     {
-        int h = rows.Count;
-        var buffer = new byte[w * 4 * h];
-        for (int y = 0; y < h; y++)
-            Buffer.BlockCopy(rows[y], 0, buffer, y * w * 4, w * 4);
-
-        var bs = BitmapSource.Create(w, h, 96, 96,
-            System.Windows.Media.PixelFormats.Bgra32, null, buffer, w * 4);
+        // Fill the final bitmap directly, with no additional full-height staging array.
+        var bs = new WriteableBitmap(w, rows.Count, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+        bs.Lock();
+        try
+        {
+            for (int y = 0; y < rows.Count; y++)
+                System.Runtime.InteropServices.Marshal.Copy(rows[y], 0, bs.BackBuffer + y * bs.BackBufferStride, w * 4);
+            bs.AddDirtyRect(new System.Windows.Int32Rect(0, 0, w, rows.Count));
+        }
+        finally { bs.Unlock(); }
         bs.Freeze();
         return bs;
     }

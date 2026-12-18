@@ -10,7 +10,7 @@ public class Settings
 
     public static Settings Current { get; private set; } = new();
 
-    private static string Dir => Path.Combine(
+    internal static string Dir { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CaptureItCross");
     private static string FilePath => Path.Combine(Dir, "settings.json");
 
@@ -24,7 +24,7 @@ public class Settings
         catch { Current = new(); }
 
         // MyPictures가 비어있는 환경(일부 리눅스) 대비
-        if (string.IsNullOrWhiteSpace(Current.SaveFolder))
+        if (string.IsNullOrWhiteSpace(Current.SaveFolder) || !Path.IsPathRooted(Current.SaveFolder))
             Current.SaveFolder = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "CaptureIt");
     }
@@ -34,20 +34,16 @@ public class Settings
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(Current,
+            FileStore.Replace(FilePath, stream => JsonSerializer.Serialize(stream, Current,
                 new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { }
     }
 
-    public string NewFilePath()
-    {
-        Directory.CreateDirectory(SaveFolder);
-        var name = $"Capture_{DateTime.Now:yyyy-MM-dd_HHmmss}";
-        var path = Path.Combine(SaveFolder, $"{name}.png");
-        int n = 1;
-        while (File.Exists(path))
-            path = Path.Combine(SaveFolder, $"{name}_{n++}.png");
-        return path;
-    }
+    public string SavePng(string source) =>
+        FileStore.SaveNew(SaveFolder, "Capture", "png", stream =>
+        {
+            using var file = File.OpenRead(source);
+            file.CopyTo(stream);
+        });
 }

@@ -18,7 +18,7 @@ public static class Loc
 
         var dict = new ResourceDictionary
         {
-            Source = new Uri($"pack://application:,,,/Resources/Strings.{lang}.xaml")
+            Source = new Uri($"pack://application:,,,/CaptureIt;component/Resources/Strings.{lang}.xaml")
         };
 
         var merged = Application.Current.Resources.MergedDictionaries;

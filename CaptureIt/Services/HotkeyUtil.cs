@@ -37,6 +37,7 @@ public static class HotkeyUtil
         foreach (var raw in combo.Split('+'))
         {
             var token = raw.Trim();
+            if (vk != 0) return false;   // the key must be the final token
             switch (token.ToUpperInvariant())
             {
                 case "CTRL" or "CONTROL": mods |= HotkeyManager.MOD_CONTROL; continue;

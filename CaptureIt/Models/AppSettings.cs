@@ -59,10 +59,10 @@ public class AppSettings
     public double? MainLeft { get; set; }
     public double? MainTop { get; set; }
 
-    [JsonIgnore]
-    public static string SettingsPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                     "CaptureIt", "settings.json");
+    internal static string DataDirectory { get; set; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CaptureIt");
+
+    public static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -78,7 +78,14 @@ public class AppSettings
             {
                 var json = File.ReadAllText(SettingsPath);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOpts);
-                if (loaded != null) return loaded;
+                if (loaded != null)
+                {
+                    if (!ValidPrefix(loaded.FileNamePrefix)) loaded.FileNamePrefix = "Capture";
+                    if (loaded.ImageFormat is not ("png" or "jpg" or "bmp")) loaded.ImageFormat = "png";
+                    loaded.JpgQuality = Math.Clamp(loaded.JpgQuality, 1, 100);
+                    loaded.TextFontSize = Math.Clamp(loaded.TextFontSize, 6, 200);
+                    return loaded;
+                }
             }
         }
         catch { /* 손상된 설정 파일은 기본값으로 대체 */ }
@@ -91,27 +98,13 @@ public class AppSettings
         {
             var dir = Path.GetDirectoryName(SettingsPath)!;
             Directory.CreateDirectory(dir);
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, JsonOpts));
+            FileStore.Replace(SettingsPath, stream => JsonSerializer.Serialize(stream, this, JsonOpts));
         }
         catch { /* 저장 실패는 치명적이지 않음 */ }
     }
 
-    private static readonly object FileNameLock = new();
+    public static bool ValidPrefix(string? prefix) =>
+        !string.IsNullOrWhiteSpace(prefix) && prefix.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
 
-    /// <summary>저장 폴더를 보장하고 새 파일 경로를 만든다. 예: Capture_2026-07-19_142030.png
-    /// 자리 표시 파일을 먼저 만들어 두어 여러 스레드가 동시에 채번해도 충돌하지 않는다.</summary>
-    public string NewFilePath()
-    {
-        lock (FileNameLock)
-        {
-            Directory.CreateDirectory(SaveFolder);
-            var name = $"{FileNamePrefix}_{DateTime.Now:yyyy-MM-dd_HHmmss}";
-            var path = Path.Combine(SaveFolder, $"{name}.{ImageFormat}");
-            int n = 1;
-            while (File.Exists(path))
-                path = Path.Combine(SaveFolder, $"{name}_{n++}.{ImageFormat}");
-            try { File.Create(path).Dispose(); } catch { }
-            return path;
-        }
-    }
+    public Services.ImageExport ExportOptions() => new(SaveFolder, FileNamePrefix, ImageFormat, JpgQuality);
 }

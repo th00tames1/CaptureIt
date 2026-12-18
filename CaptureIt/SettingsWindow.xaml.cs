@@ -111,6 +111,14 @@ public partial class SettingsWindow : Window
                             MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
+        var prefix = string.IsNullOrWhiteSpace(TxtPrefix.Text) ? "Capture" : TxtPrefix.Text.Trim();
+        if (!AppSettings.ValidPrefix(prefix))
+        {
+            MessageBox.Show(this, Loc.Get("Settings.InvalidPrefix"), Loc.Get("App.Name"),
+                            MessageBoxButton.OK, MessageBoxImage.Warning);
+            TxtPrefix.Focus();
+            return;
+        }
         try { System.IO.Directory.CreateDirectory(folder); }
         catch
         {
@@ -118,18 +126,6 @@ public partial class SettingsWindow : Window
                             MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-
-        S.SaveFolder = folder;
-        S.FileNamePrefix = string.IsNullOrWhiteSpace(TxtPrefix.Text) ? "Capture" : TxtPrefix.Text.Trim();
-        S.ImageFormat = FmtJpg.IsChecked == true ? "jpg" : FmtBmp.IsChecked == true ? "bmp" : "png";
-        S.AfterCapture = ActSave.IsChecked == true ? AfterCaptureAction.SaveAndCopy
-                       : ActCopy.IsChecked == true ? AfterCaptureAction.CopyOnly
-                       : AfterCaptureAction.OpenEditor;
-        S.AutoUpdateCheck = ChkAutoUpdate.IsChecked == true;
-        S.AlwaysCopyToClipboard = ChkClipboard.IsChecked == true;
-        S.HideMainWindowOnCapture = ChkHide.IsChecked == true;
-        S.PlaySound = ChkSound.IsChecked == true;
-        S.ShowTrayIcon = ChkTray.IsChecked == true;
 
         // 단축키: 중복 검증 후 저장 (입력 단계에서 형식은 이미 보장됨)
         var hotkeyBoxes = new (System.Windows.Controls.TextBox box, Action<string> set)[]
@@ -142,18 +138,31 @@ public partial class SettingsWindow : Window
             (HkFixed, v => S.HotkeyFixed = v),
             (HkRepeat, v => S.HotkeyRepeat = v),
         };
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Ctrl+Alt+Shift+Q" };
+        if (ChkPrintScreen.IsChecked == true) seen.Add("PrtSc");
         foreach (var (box, _) in hotkeyBoxes)
         {
             var combo = box.Text.Trim();
             if (combo.Length == 0) continue;
-            if (!Services.HotkeyUtil.TryParse(combo, out _, out _) || !seen.Add(combo))
+            if (!HotkeyUtil.TryParse(combo, out var mods, out var vk) || !seen.Add(HotkeyUtil.Format(mods, vk)))
             {
                 MessageBox.Show(this, Loc.F("Settings.HotkeyDup", combo), Loc.Get("App.Name"),
                                 MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
         }
+        S.SaveFolder = folder;
+        S.FileNamePrefix = prefix;
+        S.ImageFormat = FmtJpg.IsChecked == true ? "jpg" : FmtBmp.IsChecked == true ? "bmp" : "png";
+        S.AfterCapture = ActSave.IsChecked == true ? AfterCaptureAction.SaveAndCopy
+                       : ActCopy.IsChecked == true ? AfterCaptureAction.CopyOnly
+                       : AfterCaptureAction.OpenEditor;
+        S.AutoUpdateCheck = ChkAutoUpdate.IsChecked == true;
+        S.AlwaysCopyToClipboard = ChkClipboard.IsChecked == true;
+        S.HideMainWindowOnCapture = ChkHide.IsChecked == true;
+        S.PlaySound = ChkSound.IsChecked == true;
+        S.ShowTrayIcon = ChkTray.IsChecked == true;
+
         foreach (var (box, set) in hotkeyBoxes) set(box.Text.Trim());
         // PrtSc는 고정 키라 체크박스로만 켜고 끈다 (Windows가 이 키를 쓰고 있으면 설정 창에서 안내).
         S.HotkeyPrintScreen = ChkPrintScreen.IsChecked == true ? "PrtSc" : "";
